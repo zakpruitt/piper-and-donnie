@@ -16,15 +16,34 @@
 <link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300;400;600&family=Playfair+Display:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="loading">
+<body>
 
 <a class="pill" id="pill" href="#rsvp">RSVP</a>
 
 <main>
+<!-- ───────────── Arrival: spear, street, door, inside ───────────── -->
+<section class="arrival" id="arrival">
+  <div class="stage">
+    <img class="shot s1" src="assets/venue-sign.jpg" alt="">
+    <img class="shot s2" src="assets/venue-door.jpg" alt="">
+    <img class="shot s3" src="assets/venue-frontroom.jpg" alt="">
+    <div class="dim"></div>
+    <p class="invite">You're <em>invited</em></p>
+    <div class="curtain top"></div>
+    <div class="curtain bottom"></div>
+    <div class="slash"></div>
+    <div class="mark" role="img" aria-label="SqWires">
+      <img class="spear" src="assets/spear.png" alt="">
+      <img class="wordmark" src="assets/wordmark.png" alt="">
+    </div>
+    <button class="skip" id="skip" type="button">Skip</button>
+  </div>
+</section>
+
 <!-- ───────────── Hero ───────────── -->
 <section class="hero" id="top">
   <div class="slides" id="slides">
-    <div class="slide"><img src="assets/proposal.jpg" alt="Donnie on one knee, kissing Piper in front of a castle" style="object-position:50% 62%"></div>
+    <div class="slide active"><img src="assets/proposal.jpg" alt="Donnie on one knee, kissing Piper in front of a castle" style="object-position:50% 62%"></div>
     <div class="slide"><img src="assets/causeway-kiss.jpg" alt="Piper and Donnie sharing a kiss on top of sea rocks" style="object-position:52% 55%"></div>
     <div class="slide"><img src="assets/dublin.jpg" alt="Piper and Donnie on a city street" style="object-position:42% 50%"></div>
     <div class="slide"><img src="assets/guinness.jpg" alt="Piper and Donnie in front of a painted wall of pints" style="object-position:47% 35%"></div>
@@ -32,7 +51,6 @@
   </div>
   <div class="hero-shade"></div>
   <div class="hero-copy">
-    <p class="eyebrow fade" style="--d:.1s">You're invited</p>
     <h1 class="names">
       <span class="line"><i style="--d:0s">Piper</i></span>
       <span class="line"><i style="--d:.1s"><em>&amp;</em> Donnie</i></span>

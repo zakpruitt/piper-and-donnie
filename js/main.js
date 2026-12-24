@@ -32,40 +32,100 @@
     $('#rsvpBy').hidden = false;
   }
 
-  /* ── Opening: quick cuts through the photos, landing on the first slide ── */
+  /* ── Arrival ───────────────────────────────────────
+     1. On a timer: the spear flies in, the black splits along it, the logo settles.
+     2. On scroll (the page then scrolls itself): street → door → inside. */
   const SLIDE_MS = 5000;
   const wrap = $('#slides');
   const slides = $$('.slide', wrap);
-  const only = (n) => slides.forEach((sl, i) => sl.classList.toggle('active', i === n));
-  const settle = () => {
-    only(0);
-    void wrap.offsetWidth; // land on the first slide as a hard cut, not a crossfade
-    wrap.classList.remove('cut');
-    document.body.classList.remove('loading');
-    document.body.classList.add('ready');
-    startSlides();
-  };
-  const open = () => {
-    if (calm) return settle();
-    const order = [2, 3, 1, 4];
-    wrap.classList.add('cut');
-    let i = 0;
-    (function cut() {
-      if (i === order.length) return settle();
-      only(order[i++]);
-      setTimeout(cut, 260);
-    })();
-  };
-  // Begin once the hero photos have loaded, or after a short wait on slow connections.
-  {
-    const imgs = $$('img', wrap);
-    let waiting = imgs.filter((im) => !im.complete).length;
+  const arrival = $('#arrival');
+  const ready = () => document.body.classList.add('ready');
+  const jump = (y) => scrollTo({ top: y, behavior: 'instant' });
+
+  if (calm || location.hash) {
+    document.body.classList.add('no-arrival');
+    ready();
+  } else {
+    history.scrollRestoration = 'manual';
+    jump(0);
+    const clamp = (v) => Math.min(1, Math.max(0, v));
+    const seg = (p, from, to) => clamp((p - from) / (to - from));
+    const smooth = (t) => t * t * (3 - 2 * t);
+    const [s1, s2, s3] = $$('.shot', arrival);
+    const mark = $('.mark', arrival), dim = $('.dim', arrival), invite = $('.invite', arrival), skip = $('#skip');
+    let queued = false;
+
+    const render = () => {
+      queued = false;
+      const span = arrival.offsetHeight - innerHeight;
+      if (scrollY > span + innerHeight) return;
+      const p = clamp(scrollY / span);
+
+      mark.style.setProperty('--mo', 1 - seg(p, 0, 0.1));
+      mark.style.setProperty('--ms', 1 + seg(p, 0, 0.12) * 0.5);
+
+      // Zooms are exponential so the push-in feels like a steady walk forward.
+      s1.style.transform = `scale(${1.04 * Math.pow(2.8, seg(p, 0, 0.4))})`;
+      s1.style.opacity = 1 - seg(p, 0.28, 0.4);
+      s2.style.transform = `scale(${Math.pow(9, seg(p, 0.26, 0.76))})`;
+      s2.style.opacity = seg(p, 0.28, 0.4) * (1 - seg(p, 0.64, 0.76));
+      s3.style.transform = `scale(${1.6 - 0.6 * smooth(seg(p, 0.62, 1))})`;
+      s3.style.opacity = seg(p, 0.64, 0.76);
+
+      dim.style.opacity = 0.62 - 0.52 * seg(p, 0, 0.12) + 0.6 * seg(p, 0.74, 0.92);
+      const t = smooth(seg(p, 0.78, 0.92));
+      invite.style.opacity = t;
+      invite.style.transform = `translateY(${(1 - t) * 24}px)`;
+      skip.style.opacity = 1 - seg(p, 0.9, 1);
+    };
+    addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(render); } }, { passive: true });
+    addEventListener('resize', render);
+    render();
+
+    // The page scrolls itself to the hero; any touch, wheel or key hands control back.
+    let auto = 0;
+    const stop = () => { cancelAnimationFrame(auto); auto = 0; };
+    ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((ev) => addEventListener(ev, stop, { passive: true }));
+    const glide = (ms) => {
+      const from = scrollY, to = arrival.offsetHeight, t0 = performance.now();
+      const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+      const step = (now) => {
+        const t = clamp((now - t0) / ms);
+        jump(from + (to - from) * ease(t));
+        auto = t < 1 ? requestAnimationFrame(step) : 0;
+      };
+      auto = requestAnimationFrame(step);
+    };
+
+    const timers = [];
+    const play = () => {
+      arrival.classList.add('go');
+      timers.push(setTimeout(() => arrival.classList.add('open'), 1100));
+      timers.push(setTimeout(() => { if (scrollY < 4) glide(6000); }, 2700));
+    };
+    skip.addEventListener('click', () => {
+      timers.forEach(clearTimeout);
+      stop();
+      arrival.classList.add('go', 'open');
+      jump(arrival.offsetHeight);
+    });
+
+    // Begin once the first shot and the spear have loaded, or after a short wait.
+    const need = [s1, $('.spear', arrival)];
+    let waiting = need.filter((im) => !im.complete).length;
     let started = false;
-    const go = () => { if (!started) { started = true; open(); } };
+    const go = () => { if (!started) { started = true; play(); } };
     if (!waiting) go();
-    imgs.forEach((im) => im.addEventListener('load', () => { if (--waiting <= 0) go(); }));
-    setTimeout(go, 1500);
+    need.forEach((im) => im.addEventListener('load', () => { if (--waiting <= 0) go(); }));
+    setTimeout(go, 2000);
+
+    // The names rise when the hero comes into view.
+    const heroIO = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting) { ready(); heroIO.disconnect(); }
+    }, { threshold: 0.4 });
+    heroIO.observe($('#top'));
   }
+  startSlides();
 
   /* ── Hero slideshow ────────────────────────────────── */
   function startSlides() {
@@ -105,13 +165,13 @@
 
   /* ── Floating RSVP pill: from the end of the hero until the form ── */
   const pill = $('#pill');
-  let heroSeen = true, formBelow = true;
+  let heroPast = false, formBelow = true;
   const pillIO = new IntersectionObserver((entries) => {
     entries.forEach((e) => {
-      if (e.target.id === 'top') heroSeen = e.isIntersecting;
+      if (e.target.id === 'top') heroPast = !e.isIntersecting && e.boundingClientRect.top < 0;
       else formBelow = !e.isIntersecting && e.boundingClientRect.top > 0;
     });
-    pill.classList.toggle('show', !heroSeen && formBelow);
+    pill.classList.toggle('show', heroPast && formBelow);
   }, { threshold: 0.05 });
   pillIO.observe($('#top'));
   pillIO.observe($('#rsvp'));
