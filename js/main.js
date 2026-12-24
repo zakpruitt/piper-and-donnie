@@ -32,42 +32,43 @@
     $('#rsvpBy').hidden = false;
   }
 
-  /* ── Intro: toss the snapshots, then open the page ─── */
-  const intro = $('#intro');
-  let introDone = false;
-  const endIntro = () => {
-    if (introDone) return;
-    introDone = true;
-    intro.classList.add('out');
+  /* ── Opening: quick cuts through the photos, landing on the first slide ── */
+  const SLIDE_MS = 5000;
+  const wrap = $('#slides');
+  const slides = $$('.slide', wrap);
+  const only = (n) => slides.forEach((sl, i) => sl.classList.toggle('active', i === n));
+  const settle = () => {
+    only(0);
+    void wrap.offsetWidth; // land on the first slide as a hard cut, not a crossfade
+    wrap.classList.remove('cut');
     document.body.classList.remove('loading');
     document.body.classList.add('ready');
     startSlides();
-    setTimeout(() => intro.remove(), 1200);
   };
-  if (calm) {
-    endIntro();
-  } else {
-    const cards = $$('.intro-card', intro);
-    cards.forEach((c, i) => c.style.setProperty('--i', i));
-    intro.addEventListener('click', endIntro);
-    const play = () => {
-      intro.classList.add('play');
-      setTimeout(endIntro, cards.length * 300 + 1300);
-    };
-    // Start once the snapshots have loaded, or after a short wait on slow connections.
-    const imgs = $$('img', intro);
+  const open = () => {
+    if (calm) return settle();
+    const order = [2, 3, 1, 4];
+    wrap.classList.add('cut');
+    let i = 0;
+    (function cut() {
+      if (i === order.length) return settle();
+      only(order[i++]);
+      setTimeout(cut, 260);
+    })();
+  };
+  // Begin once the hero photos have loaded, or after a short wait on slow connections.
+  {
+    const imgs = $$('img', wrap);
     let waiting = imgs.filter((im) => !im.complete).length;
     let started = false;
-    const go = () => { if (!started) { started = true; play(); } };
+    const go = () => { if (!started) { started = true; open(); } };
     if (!waiting) go();
     imgs.forEach((im) => im.addEventListener('load', () => { if (--waiting <= 0) go(); }));
-    setTimeout(go, 1800);
+    setTimeout(go, 1500);
   }
 
   /* ── Hero slideshow ────────────────────────────────── */
-  const SLIDE_MS = 5000;
   function startSlides() {
-    const slides = $$('#slides .slide');
     const dots = $('#dots');
     dots.style.setProperty('--slide-ms', SLIDE_MS + 'ms');
     dots.innerHTML = slides.map(() => '<i></i>').join('');
@@ -99,62 +100,21 @@
         io.unobserve(e.target);
       }
     });
-  }, { threshold: 0.18, rootMargin: '0px 0px -6% 0px' });
-  $$('.reveal').forEach((el) => io.observe(el));
+  }, { threshold: 0.15, rootMargin: '0px 0px -5% 0px' });
+  $$('.reveal, .tile').forEach((el) => io.observe(el));
 
-  /* ── Floating RSVP pill: after the hero, until the form */
+  /* ── Floating RSVP pill: from the end of the hero until the form ── */
   const pill = $('#pill');
-  const seen = { hero: true, rsvp: false };
+  let heroSeen = true, formBelow = true;
   const pillIO = new IntersectionObserver((entries) => {
-    entries.forEach((e) => { seen[e.target.id === 'top' ? 'hero' : 'rsvp'] = e.isIntersecting; });
-    pill.classList.toggle('show', !seen.hero && !seen.rsvp);
+    entries.forEach((e) => {
+      if (e.target.id === 'top') heroSeen = e.isIntersecting;
+      else formBelow = !e.isIntersecting && e.boundingClientRect.top > 0;
+    });
+    pill.classList.toggle('show', !heroSeen && formBelow);
   }, { threshold: 0.05 });
   pillIO.observe($('#top'));
   pillIO.observe($('#rsvp'));
-
-  /* ── Parallax on the proposal photo ────────────────── */
-  const moment = $('#moment');
-  const momentImg = $('img', moment);
-  let queued = false;
-  const parallax = () => {
-    queued = false;
-    const r = moment.getBoundingClientRect();
-    const vh = innerHeight;
-    if (r.bottom < 0 || r.top > vh) return;
-    const p = (vh - r.top) / (vh + r.height); // 0 → 1 as it passes through
-    momentImg.style.transform = `translateY(${(p - 0.5) * 16}%) scale(${1 + p * 0.06})`;
-  };
-  if (!calm) {
-    addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(parallax); } }, { passive: true });
-    parallax();
-  }
-
-  /* ── Film strip ────────────────────────────────────── */
-  const strip = $('#strip');
-  const reel = [
-    ['causeway-camera', '9 / 8'], ['cathedral', '3 / 4'], ['guinness', '4 / 3'], ['causeway-kiss', '4 / 3'],
-    ['hot-chocolate', '4 / 3'], ['proposal', '4 / 5'], ['dublin', '4 / 3'], ['ring', '4 / 5'],
-  ];
-  strip.innerHTML = [...reel, ...reel]
-    .map(([n, ar]) => `<img src="assets/${n}.jpg" alt="" loading="lazy" style="--ar:${ar}">`).join('');
-
-  /* ── Tap a photo, get hearts ───────────────────────── */
-  $$('.polaroid').forEach((p) => p.addEventListener('click', (e) => {
-    const r = p.getBoundingClientRect();
-    for (let i = 0; i < 7; i++) {
-      const h = document.createElement('span');
-      h.className = 'heart';
-      h.textContent = '♥';
-      h.style.left = e.clientX - r.left + 'px';
-      h.style.top = e.clientY - r.top + 'px';
-      h.style.setProperty('--dx', (Math.random() - 0.5) * 150 + 'px');
-      h.style.setProperty('--dy', -50 - Math.random() * 110 + 'px');
-      h.style.setProperty('--rot', (Math.random() - 0.5) * 70 + 'deg');
-      h.style.setProperty('--s', 14 + Math.random() * 16 + 'px');
-      p.appendChild(h);
-      setTimeout(() => h.remove(), 1150);
-    }
-  }));
 
   /* ── Confetti ──────────────────────────────────────── */
   function confetti() {
@@ -218,7 +178,7 @@
       $('#gateErr').textContent = '';
       openForm(false);
     } else {
-      $('#gateErr').textContent = v ? "That's not it. Check your invitation and try again." : 'Enter the password to continue.';
+      $('#gateErr').textContent = v ? 'Incorrect password.' : 'Enter the password.';
       gate.classList.remove('shake');
       void gate.offsetWidth;
       gate.classList.add('shake');
@@ -248,10 +208,10 @@
     fields.forEach((f) => f.classList.remove('bad'));
     const bad = fields.find((f) => !f.checkValidity());
     if (!bad) return true;
-    if (bad.type === 'radio') formErr.textContent = "Let us know if you're coming.";
+    if (bad.type === 'radio') formErr.textContent = 'Choose accepts or declines.';
     else {
       bad.classList.add('bad');
-      formErr.textContent = bad.validity.valueMissing ? 'Please fill in the highlighted field.' : "That doesn't look quite right.";
+      formErr.textContent = bad.validity.valueMissing ? 'This field is required.' : 'Check this field.';
       bad.focus();
     }
     return false;
@@ -279,9 +239,6 @@
     n = Math.min(maxParty, Math.max(1, n));
     sizeField.value = out.textContent = n;
     guestWrap.hidden = n < 2;
-    out.classList.remove('bump');
-    void out.offsetWidth;
-    out.classList.add('bump');
   };
   $('#minus').addEventListener('click', () => setParty(+sizeField.value - 1));
   $('#plus').addEventListener('click', () => setParty(+sizeField.value + 1));
@@ -331,16 +288,16 @@
       await deliver(data);
     } catch (err) {
       console.error(err);
-      formErr.textContent = "Hmm, that didn't go through. Give it another try in a moment.";
+      formErr.textContent = "Couldn't send. Please try again.";
       send.disabled = back.disabled = false;
       send.textContent = 'Send RSVP';
       return;
     }
     const first = data.fullName.trim().split(/\s+/)[0];
-    $('#doneTitle').textContent = yes ? `See you there, ${first}!` : `We'll miss you, ${first}`;
+    $('#doneTitle').textContent = `Thank you, ${first}`;
     $('#doneText').textContent = yes
-      ? "You're on the list. Keep an eye on your mailbox, there's more coming your way."
-      : "Thank you for letting us know. We'll raise a glass to you.";
+      ? 'Your RSVP is in. See you there.'
+      : "Your RSVP is in. We'll miss you.";
     wizard.hidden = true;
     const done = $('#done');
     done.hidden = false;
