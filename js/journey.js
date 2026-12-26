@@ -105,9 +105,9 @@ export function createJourney(world) {
   // ── lettering → a 3D pen path ──
   function setNames(d) { raw = d; if (A) writeNames(); }
   function writeNames() {
-    const { piper, amp, donnie } = raw, n = A.name, w = (g) => g.x1 - g.x0, gap = 0.13;
-    const place = [[piper, 0, 1], [amp, w(piper) + gap * 1.1, 0.92], [donnie, w(piper) + w(amp) * 0.92 + gap * 2.2, 1]];
-    const W = place[2][1] + w(donnie), k = n.w / W, strokes = [];
+    const { piper, amp, donovan } = raw, n = A.name, w = (g) => g.x1 - g.x0, gap = 0.13;
+    const place = [[piper, 0, 1], [amp, w(piper) + gap * 1.1, 0.92], [donovan, w(piper) + w(amp) * 0.92 + gap * 2.2, 1]];
+    const W = place[2][1] + w(donovan), k = n.w / W, strokes = [];
     let at = 0;
     for (const [g, ox, sc] of place) {
       for (const st of g.strokes) {
