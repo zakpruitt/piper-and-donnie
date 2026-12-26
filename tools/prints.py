@@ -2,7 +2,7 @@
 
     python tools/prints.py <assets/world>
 
-prints.webp   4 x 3 cells, in the order js/world.js hangs them
+prints.webp   4 x 3 cells, in the order src/world.js hangs them
 """
 import sys
 from pathlib import Path
