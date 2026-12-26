@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Packed from src/ by tools/build.py. Change the files in there, not this one. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -15,12 +16,307 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300;400;600&family=Playfair+Display:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
-<link rel="modulepreload" href="js/world.js">
-<link rel="modulepreload" href="js/shaders.js">
-<link rel="modulepreload" href="js/journey.js">
-<link rel="modulepreload" href="js/gl.js">
-<link rel="modulepreload" href="js/rsvp.js">
+<style>
+:root {
+  --ink: #0d0c0b;
+  --cream: #f6f1e8;
+  --paper: #fbf8f2;
+  --gold: #e3bd7c;
+  --gold-deep: #b58a45;
+  --brick: #9a3f2c;
+  --muted: #7a7268;
+  --serif: "Playfair Display", Georgia, serif;
+  --sans: "Josefin Sans", "Helvetica Neue", Arial, sans-serif;
+  --out: cubic-bezier(.16, 1, .3, 1);
+}
+
+* { box-sizing: border-box; margin: 0; }
+html { overflow: hidden; background: var(--ink); -webkit-text-size-adjust: 100%; overscroll-behavior: none; scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }           /* it would nudge the whole picture sideways when it appears */
+html.open, html.warm { overflow: hidden auto; }
+html.open { scroll-behavior: smooth; }
+body {
+  font: 300 1.06rem/1.6 var(--sans);
+  color: var(--cream); background: var(--ink);
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+}
+em { font-style: italic; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 400; line-height: 1.08; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.noscript { position: fixed; inset: 40% 1rem auto; text-align: center; z-index: 30; }
+
+/* The world sits behind everything, under the browser's toolbar too. */
+#world { position: fixed; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; display: block; }
+#safe { position: fixed; top: 0; left: 0; width: 0; height: 100vh; height: 100svh; visibility: hidden; pointer-events: none; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 52px; padding: .2em 2.2em 0;
+  font: 600 .8rem/1 var(--sans); letter-spacing: .3em; text-transform: uppercase; text-decoration: none;
+  border: 1px solid transparent; border-radius: 999px; cursor: pointer;
+  transition: transform .25s var(--out), background .25s, color .25s, border-color .25s;
+}
+.btn:active { transform: scale(.96); }
+.btn-gold { background: var(--gold); color: var(--ink); }
+.btn-gold:hover { background: #f0cf95; }
+.btn-line { border-color: var(--gold); color: var(--gold); background: rgba(13, 12, 11, .35); }
+.btn-line:hover { background: var(--gold); color: var(--ink); }
+.btn-dark { background: var(--ink); color: var(--cream); }
+.btn-dark:hover { background: #2a2622; }
+.btn-ghost { background: none; color: var(--muted); padding-inline: 1.2em; }
+.btn[disabled] { opacity: .55; pointer-events: none; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+/* ───────────── Loading ───────────── */
+.boot { position: fixed; inset: 0; z-index: 20; background: var(--ink); transition: opacity .45s ease, visibility 0s .45s; }
+.boot svg { position: absolute; left: 50%; top: 50vh; top: 50svh; width: var(--w, 74vw); overflow: visible; transform: translate(-50%, -50%); }
+.boot .empty { fill: rgba(227, 189, 124, .15); }
+.boot .full { fill: var(--gold); clip-path: inset(-5% -5% -5% calc((1 - var(--p, 0)) * 100%)); transition: clip-path .35s linear; }
+.live .boot { opacity: 0; visibility: hidden; }
+
+/* ───────────── Outside ───────────── */
+.street {
+  position: fixed; inset: 0 0 auto; height: 100vh; height: 100svh; z-index: 5;
+  overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
+  visibility: hidden; opacity: 0; transition: opacity .35s, visibility 0s .35s;
+}
+.street:active { cursor: grabbing; }
+.at-street .street, .waking .street { visibility: visible; opacity: 1; transition: none; }
+.waking .street { pointer-events: none; }
+.skip {
+  position: absolute; right: .4rem; top: calc(.4rem + env(safe-area-inset-top));
+  padding: 1.1rem 1.2rem; background: none; border: 0; cursor: pointer;
+  font: 600 .68rem/1 var(--sans); letter-spacing: .3em; text-transform: uppercase; color: rgba(246, 241, 232, .75);
+  opacity: 0; transition: opacity .5s;
+}
+.live.at-street:not(.gate-on):not(.past) .skip { opacity: 1; transition-delay: .8s; }
+.past .skip { pointer-events: none; }
+.gate-on .skip { visibility: hidden; }
+
+.invited {
+  --drift: -5vh;
+  position: absolute; left: 0; right: 0; top: calc(10.4% + env(safe-area-inset-top) * .5);
+  text-align: center; font-size: clamp(2.3rem, 11.2vw, 5rem); line-height: 1;
+  text-shadow: 0 2px 34px rgba(3, 5, 12, .9);
+  opacity: 0; transform: translateY(14px) scale(.97); transition: opacity .25s, transform .25s;
+  pointer-events: none;
+}
+.invited em { color: var(--gold); }
+.gate-on .invited { opacity: 1; transform: none; transition: opacity .9s ease, transform 1.3s var(--out); }
+/* It stays while the spear wakes, drifting out of its way as the camera leans in, and goes when the spear goes. */
+.waking .invited { opacity: 1; transform: translateY(var(--drift)); transition: opacity .9s ease, transform .85s ease-in-out; }
+.at-hall:not(.waking) .invited { transform: translateY(calc(var(--drift) * 1.4)) scale(1.08); transition: opacity .35s, transform .5s ease-out; }
+
+.gate {
+  position: absolute; left: 50%; bottom: calc(max(1.1rem, 3.4%) + env(safe-area-inset-bottom)); width: min(88vw, 430px);
+  transform: translate(-50%, calc(20px - var(--keys, 0px))); opacity: 0; pointer-events: none;
+  transition: opacity .25s, transform .3s var(--out); cursor: auto;
+}
+.gate-on .gate { opacity: 1; pointer-events: auto; transform: translate(-50%, calc(0px - var(--keys, 0px))); transition: opacity .8s ease .25s, transform .45s var(--out); }
+.known .gate { display: none; }
+.gate-row {
+  display: flex; gap: 5px; padding: 5px;
+  background: rgba(13, 12, 11, .62); border: 1px solid rgba(227, 189, 124, .55); border-radius: 999px;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  transition: border-color .2s, box-shadow .2s;
+}
+.gate-row:focus-within { border-color: var(--gold); box-shadow: 0 0 0 4px rgba(227, 189, 124, .22); }
+.gate input {
+  flex: 1; min-width: 0; padding: .25rem .4rem 0 1.4rem; background: none; border: 0; border-radius: 0; color: var(--cream);
+  font: 400 1.1rem/1.3 var(--sans); letter-spacing: .06em;
+}
+.gate input::placeholder { color: rgba(246, 241, 232, .62); }
+.gate input:focus { outline: none; box-shadow: none; }
+.gate .btn { flex: none; min-height: 50px; padding-inline: 1.7em; }
+.gate .err { position: absolute; left: 0; right: 0; bottom: calc(100% + .5rem); text-align: center; font-weight: 400; color: #ffd9c9; text-shadow: 0 1px 8px #000; }
+.gate.shake { animation: shake .4s; }
+@keyframes shake { 20%, 60% { margin-left: -9px; } 40%, 80% { margin-left: 9px; } }
+
+/* ───────────── Inside ───────────── */
+/* Laid out from the start, and painted once behind the loading screen, so nothing hitches when it is needed. */
+#inside { position: relative; z-index: 2; outline: none; }
+html:not(.at-hall, .warm) #inside { visibility: hidden; }
+.warm #inside, .warm .street { z-index: 30; visibility: visible; opacity: .004; pointer-events: none; }
+.warm .hero::before, .warm .hero-copy > *, .warm .street > * { opacity: 1; }
+
+.hero { position: relative; height: 100vh; height: 100svh; display: grid; align-items: end; justify-items: center; }
+.hero::before {
+  content: ""; position: absolute; inset: auto 0 0; height: 31%; pointer-events: none;
+  background: linear-gradient(to top, rgba(13, 9, 7, .86), rgba(13, 9, 7, .55) 50%, rgba(13, 9, 7, 0));
+  opacity: 0; will-change: opacity; transition: opacity 1.2s ease;
+}
+.named .hero::before { opacity: 1; }
+.hero-copy { position: relative; display: grid; justify-items: center; gap: .3rem; padding: 0 1.2rem calc(max(1.1rem, 2.6svh) + env(safe-area-inset-bottom)); text-align: center; }
+.hero-copy > * { opacity: 0; transform: translateY(12px); will-change: opacity, transform; transition: opacity .8s ease, transform 1s var(--out); }
+.named .hero-copy > * { opacity: 1; transform: none; }
+.named .hero-copy > :nth-child(2) { transition-delay: .12s; }
+.named .hero-copy > :nth-child(3) { transition-delay: .2s; }
+.named .hero-copy > :nth-child(4) { transition-delay: .32s; }
+.hero-sub { font: italic 400 1.4rem/1.3 var(--serif); }
+.hero-where, .hero-date { font-size: .7rem; font-weight: 400; line-height: 1.7; letter-spacing: .16em; white-space: nowrap; text-transform: uppercase; }
+.hero-where .at { position: relative; top: -.1em; }      /* drawn for small letters; lifted to sit level with capitals */
+.hero-date { color: var(--gold); }
+.hero-date:empty { display: none; }
+.hero .btn { margin-top: .7rem; text-shadow: none; }
+
+.rsvp { min-height: 100vh; min-height: 100svh; padding: max(3.4rem, 9svh) 1.1rem 16svh; display: grid; gap: 1.3rem; justify-items: center; align-content: center; }
+.rsvp.sent { align-content: start; padding-top: calc(max(1.2rem, 4svh) + env(safe-area-inset-top)); }
+.sent .head { display: none; }
+.head { text-align: center; display: grid; gap: .4rem; text-shadow: 0 2px 24px rgba(0, 0, 0, .75); }
+.head h2 { font-size: clamp(2.4rem, 9vw, 3.4rem); letter-spacing: .06em; }
+.rsvp-by { font-family: var(--serif); font-style: italic; }
+.card {
+  width: 100%; max-width: 520px; padding: 1.7rem 1.35rem 1.5rem; overflow: hidden;      /* things slide in from the side; phones widen the page if they poke out */
+  color: var(--ink); background: var(--paper); border-radius: 8px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .55), 0 0 0 1px rgba(227, 189, 124, .35);
+}
+
+.wizard { display: grid; gap: 1.2rem; }
+.wizard input, .wizard textarea {
+  width: 100%; font: 400 1.05rem/1.3 var(--sans); color: var(--ink); background: #fff;
+  border: 1px solid #d9cfbd; border-radius: 4px; padding: .95rem .9rem .8rem;
+  transition: border-color .2s, box-shadow .2s; -webkit-appearance: none; appearance: none;
+}
+textarea { resize: vertical; }
+.wizard input:focus, .wizard textarea:focus { outline: none; border-color: var(--gold-deep); box-shadow: 0 0 0 3px rgba(227, 189, 124, .35); }
+.wizard input.bad { border-color: var(--brick); }
+.err:empty { display: none; }
+.wizard .err { color: var(--brick); font-size: .92rem; font-weight: 400; text-align: center; }
+
+.progress { list-style: none; display: flex; gap: 6px; padding: 0; }
+.progress li { flex: 1; height: 3px; background: #e4d9c6; border-radius: 3px; transition: background .4s; }
+.progress li.on { background: var(--gold-deep); }
+fieldset { border: 0; padding: 0; min-width: 0; display: none; gap: 1rem; }
+fieldset.on { display: grid; animation: stepIn .45s var(--out); }
+@keyframes stepIn { from { opacity: 0; transform: translateX(18px); } }
+legend { font: 400 1.6rem/1.15 var(--serif); padding: 0; margin-bottom: 1rem; }
+.wizard label, .stepper > span {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .5em;
+  font-size: .72rem; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: #5d564d;
+}
+.wizard label i { font-style: normal; font-weight: 400; letter-spacing: .08em; text-transform: none; color: var(--muted); }
+.wizard label > input, .wizard label > textarea { flex: 0 0 100%; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.wizard label.opt { display: block; position: relative; cursor: pointer; }
+.wizard .opt input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.opt span {
+  display: grid; place-items: center; min-height: 64px; border: 1px solid #d9cfbd; border-radius: 4px; background: #fff;
+  font: 400 1.3rem/1 var(--serif); letter-spacing: 0; text-transform: none; color: var(--ink);
+  transition: background .25s, color .25s, border-color .25s;
+}
+.opt input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--gold); }
+.opt input:focus-visible + span { outline: 2px solid var(--gold-deep); outline-offset: 3px; }
+#comingFields { display: grid; gap: 1rem; }
+
+.stepper { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.stepper-ctl { display: flex; align-items: center; gap: .9rem; }
+.stepper-ctl button {
+  width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--ink); background: none; color: var(--ink);
+  font: 400 1.5rem/1 var(--sans); padding-top: .12em; cursor: pointer; transition: background .2s, color .2s, transform .2s;
+}
+.stepper-ctl button:active { transform: scale(.9); background: var(--ink); color: var(--cream); }
+.stepper-ctl output { font-family: var(--serif); font-size: 2rem; min-width: 2ch; text-align: center; line-height: 1; }
+
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.nav { display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
+.nav .btn-dark { margin-left: auto; flex: 1; max-width: 16rem; }
+.preview-note { font-size: .82rem; color: var(--muted); text-align: center; }
+
+.done { display: grid; gap: .7rem; justify-items: center; padding: 1.4rem 0 1.1rem; text-align: center; outline: none; }
+.done-spear { width: min(78%, 300px); overflow: visible; margin-bottom: .6rem; fill: var(--gold-deep); animation: strike 1.1s var(--out) both; }
+@keyframes strike { from { opacity: 0; transform: translateX(60%); } }
+.done h3 { font-size: 2.1rem; }
+.done p { color: #4a443d; }
+
+/* The last view keeps its words in the sky, above the Arch and the sign. */
+.venue { position: relative; height: 100vh; height: 100svh; padding: calc(6.5svh + env(safe-area-inset-top)) 1rem 0; display: grid; align-content: start; justify-items: center; gap: 1.5rem; text-align: center; text-shadow: 0 1px 16px rgba(3, 5, 12, .85); }
+.fact, .countdown, .venue .btn { opacity: var(--arrived, 0); }
+.flat { --arrived: 1; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; width: 100%; max-width: 620px; }
+.fact { display: grid; align-content: start; gap: .3rem; padding: 0 .6rem; }
+.fact + .fact { border-left: 1px solid rgba(227, 189, 124, .4); }
+.venue .btn { transition: background .25s, color .25s; }
+.fact h2 { font: 600 .74rem/1.4 var(--sans); letter-spacing: .32em; text-indent: .32em; text-transform: uppercase; color: var(--gold); }
+.fact-big { font: 400 1.28rem/1.25 var(--serif); }
+.fact-small { font-size: .95rem; line-height: 1.45; }
+.fact-small:empty { display: none; }
+.countdown { display: flex; gap: 1.3rem; }
+.countdown div { display: grid; min-width: 2.8rem; }
+.countdown b { font: 400 1.8rem/1.2 var(--serif); color: var(--gold); font-variant-numeric: tabular-nums; }
+.countdown span { font-size: .72rem; line-height: 1.3; letter-spacing: .16em; text-transform: uppercase; }
+/* keeps "Watch again" readable over the string lights */
+.venue::after { content: ""; position: absolute; inset: auto 0 0; height: 18%; pointer-events: none; background: linear-gradient(to top, rgba(13, 9, 7, .8), rgba(13, 9, 7, 0)); }
+.again {
+  z-index: 1;
+  position: absolute; left: 50%; bottom: calc(.6rem + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  padding: 1.1rem 1.4rem; background: none; border: 0; cursor: pointer; white-space: nowrap;
+  font: 600 .7rem/1 var(--sans); letter-spacing: .26em; text-transform: uppercase; color: var(--cream); text-shadow: 0 1px 10px #000, 0 0 3px #000;
+}
+
+.veil { position: fixed; inset: 0; z-index: 15; background: var(--ink); opacity: 0; pointer-events: none; transition: opacity .35s ease; }
+.veil.on { opacity: 1; }
+
+/* ───────────── No WebGL: stills of the same places ───────────── */
+.flat #world { display: none; }
+.flat { --street: url(assets/still-street-tall.webp); --hall: url(assets/still-hall-tall.webp); --arch: url(assets/still-arch-tall.webp); }
+.flat .street { background: var(--ink) var(--street) 50% 50% / cover; }
+.flat .hero { background: var(--hall) 50% 50% / cover; }
+.flat .rsvp { background: #1a0f0a; }
+.flat .venue { background: var(--ink) var(--arch) 50% 100% / cover; }
+@media (min-aspect-ratio: 1/1) {
+  .flat { --street: url(assets/still-street-wide.webp); --hall: url(assets/still-hall-wide.webp); --arch: url(assets/still-arch-wide.webp); }
+}
+
+/* ───────────── Bigger screens ───────────── */
+@media (min-aspect-ratio: 1/1) {
+  .invited { --drift: 6vh; top: auto; bottom: calc(max(1.1rem, 3.4%) + 60px + 2.6vh); font-size: clamp(2.2rem, 8.6vh, 5rem); text-shadow: 0 2px 26px rgba(3, 5, 12, .95), 0 0 60px rgba(3, 5, 12, .8); }
+  .gate .err { bottom: auto; top: 50%; left: calc(100% + 1.2rem); right: auto; transform: translateY(-50%); white-space: nowrap; }
+  .hero-copy { gap: .15rem; }
+  .hero-sub { font-size: 1.5rem; }
+  .hero-where, .hero-date { font-size: .82rem; }
+  .venue { padding-top: 13svh; grid-template-columns: 1fr min(40vw, 62vh) 1fr; }
+  .facts { display: contents; }
+  .fact:first-child { grid-column: 1; }
+  .fact + .fact { grid-column: 3; border-left: 0; }
+  .venue .btn-line { grid-area: 2 / 3; }
+  .countdown { grid-area: 2 / 1; }
+  .fact-big { font-size: 1.7rem; }
+  .fact-small { font-size: 1.08rem; }
+}
+@media (min-width: 760px) {
+  .card { padding: 2.2rem 2.4rem 1.9rem; }
+}
+/* tablets held upright: the roof comes up higher */
+@media (min-aspect-ratio: 3/5) and (max-aspect-ratio: 1/1) {
+  .invited { --drift: -1vh; top: calc(5% + env(safe-area-inset-top) * .5); font-size: clamp(2rem, 7.4vw, 4.2rem); }
+}
+/* a phone on its side */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .invited { top: 11%; bottom: auto; left: calc(1.6rem + env(safe-area-inset-left)); right: auto; font-size: clamp(1.7rem, 4.4vw, 2.3rem); }
+  .waking .invited, .at-hall:not(.waking) .invited { transform: translateX(-.4rem) scale(.88); transform-origin: 0 50%; }
+  .gate { width: min(60vw, 360px); }
+  .gate .btn { min-height: 44px; }
+  .hero { justify-items: end; }
+  .hero::before { height: 100%; background: linear-gradient(to left, rgba(13, 9, 7, .82), rgba(13, 9, 7, .5) 24%, rgba(13, 9, 7, 0) 42%); }
+  .hero-copy { padding-right: calc(1rem + env(safe-area-inset-right)); }
+  .hero-sub { font-size: 1.2rem; }
+  .hero-where, .hero-date { font-size: .56rem; letter-spacing: .1em; }
+  .venue { padding-top: 9svh; gap: .7rem; }
+  .fact-big { font-size: 1.25rem; }
+  .fact-small { font-size: .88rem; }
+  .venue .btn { min-height: 42px; }
+  .venue .countdown b { font-size: 1.3rem; }
+  .again { left: auto; right: .4rem; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.open { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
+}
+</style>
 </head>
 <body>
 
@@ -154,6 +450,2281 @@
 <div class="veil" id="veil" aria-hidden="true"></div>
 <noscript><p class="noscript">This invitation needs JavaScript turned on.</p></noscript>
 <script src="js/config.js"></script>
-<script type="module" src="js/main.js"></script>
+<script type="module">
+// ── src/gl.js ──
+const _gl = (() => {
+// Just enough WebGL2 and maths for this site. z is up, metres everywhere.
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const seg = (x, a, b) => clamp((x - a) / (b - a));
+const smooth = (x, a = 0, b = 1) => { const t = seg(x, a, b); return t * t * (3 - 2 * t); };
+const ease = {
+  in: (t) => t * t * t,
+  out: (t) => 1 - (1 - t) ** 3,
+  inOut: (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2),
+  outExpo: (t) => (t >= 1 ? 1 : 1 - 2 ** (-10 * t)),
+  outBack: (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2,
+};
+
+const V = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+  sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
+  mad: (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k],
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  len: (a) => Math.hypot(a[0], a[1], a[2]),
+  norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+  mix: (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)],
+};
+
+// column-major 4x4
+const M = {
+  id: () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+  mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    return o;
+  },
+  persp(fovy, asp, n, f) {
+    const t = 1 / Math.tan(fovy / 2);
+    return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, (2 * f * n) / (n - f), 0]);
+  },
+  basis: (x, y, z, p) => new Float32Array([...x, 0, ...y, 0, ...z, 0, ...p, 1]),
+  view(eye, look, roll = 0) {
+    const f = V.norm(V.sub(look, eye));
+    let r = V.norm(V.cross(f, [0, 0, 1]));
+    let u = V.cross(r, f);
+    if (roll) { const c = Math.cos(roll), s = Math.sin(roll); [r, u] = [V.mad(V.mul(r, c), u, s), V.mad(V.mul(u, c), r, -s)]; }
+    return Object.assign(new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -V.dot(r, eye), -V.dot(u, eye), V.dot(f, eye), 1]), { r, u, f });
+  },
+  mirrorZ: (h) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 2 * h, 1]),
+};
+
+// Smooth curve through [time, value] keys: monotone cubic, so nothing overshoots.
+function curve(keys) {
+  const n = keys.length, dims = Array.isArray(keys[0][1]) ? keys[0][1].length : 0;
+  const one = (get) => {
+    const m = new Float64Array(n), d = new Float64Array(n);
+    for (let i = 0; i < n - 1; i++) d[i] = (get(i + 1) - get(i)) / (keys[i + 1][0] - keys[i][0]);
+    m[0] = keys[0][2] ?? d[0]; m[n - 1] = keys[n - 1][2] ?? d[n - 2];
+    for (let i = 1; i < n - 1; i++) {
+      if (keys[i][2] != null) m[i] = keys[i][2];
+      else if (d[i - 1] * d[i] <= 0) m[i] = 0;
+      else { const h0 = keys[i][0] - keys[i - 1][0], h1 = keys[i + 1][0] - keys[i][0], a = 2 * h1 + h0, b = h1 + 2 * h0; m[i] = (a + b) / (a / d[i - 1] + b / d[i]); }
+    }
+    return (t) => {
+      if (t <= keys[0][0]) return get(0);
+      if (t >= keys[n - 1][0]) return get(n - 1);
+      let i = 0;
+      while (t > keys[i + 1][0]) i++;
+      const h = keys[i + 1][0] - keys[i][0], x = (t - keys[i][0]) / h, x2 = x * x, x3 = x2 * x;
+      return (2 * x3 - 3 * x2 + 1) * get(i) + (x3 - 2 * x2 + x) * h * m[i] + (3 * x2 - 2 * x3) * get(i + 1) + (x3 - x2) * h * m[i + 1];
+    };
+  };
+  if (!dims) return one((i) => keys[i][1]);
+  const f = Array.from({ length: dims }, (_, k) => one((i) => keys[i][1][k]));
+  return (t) => f.map((g) => g(t));
+}
+
+function context(canvas) {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  if (!gl) return null;
+  gl.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+  gl.grazing = gl.aniso ? Math.min(6, gl.getParameter(gl.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  // Some phones promise a format and then can't draw to it, so try each one for real, best first.
+  const full = gl.getExtension('EXT_color_buffer_float'), half = gl.getExtension('EXT_color_buffer_half_float');
+  const formats = [...(full ? [gl.R11F_G11F_B10F] : []), ...(full || half ? [gl.RGBA16F] : []), gl.RGBA8];
+  for (const f of formats) for (const n of [4, 0]) { gl.colour = f; gl.smoothing = n; if (works(gl)) return gl; }
+  return null;
+}
+function works(gl) {
+  const hdr = gl.colour !== gl.RGBA8, want = hdr ? 3 : 1;
+  while (gl.getError()) if (gl.isContextLost()) return false;
+  const t = target(gl, 8, 8, { samples: gl.smoothing, depth: true, mips: true });
+  t.bind();
+  let ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  if (ok) {
+    gl.clearColor(want, want / 4, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    t.resolve();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+    const px = hdr ? new Float32Array(4) : new Uint8Array(4);
+    gl.readPixels(4, 4, 1, 1, gl.RGBA, hdr ? gl.FLOAT : gl.UNSIGNED_BYTE, px);
+    ok = !gl.getError() && Math.abs(px[0] / (hdr ? 1 : 255) - want) < 0.05 && Math.abs(px[1] / (hdr ? 1 : 255) - want / 4) < 0.05;
+  }
+  t.free();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  while (gl.getError()) if (gl.isContextLost()) return false;
+  return ok;
+}
+
+function program(gl, vs, fs, name = '') {
+  const mk = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;\n' + src);
+    gl.compileShader(s);
+    return s;
+  };
+  const p = gl.createProgram(), a = mk(gl.VERTEX_SHADER, vs), b = mk(gl.FRAGMENT_SHADER, fs);
+  gl.attachShader(p, a); gl.attachShader(p, b);
+  gl.linkProgram(p);
+  const u = {};
+  const prog = {
+    p,
+    // compile errors are only fetched here, so shaders can build in parallel
+    ready() {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
+        throw new Error(`${name}: ${gl.getShaderInfoLog(a) || ''} ${gl.getShaderInfoLog(b) || ''} ${gl.getProgramInfoLog(p) || ''}`);
+      }
+      const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+      let unit = 0;
+      gl.useProgram(p);
+      for (let i = 0; i < n; i++) {
+        const { name: k, type } = gl.getActiveUniform(p, i), loc = gl.getUniformLocation(p, k), key = k.replace('[0]', '');
+        if (type === gl.SAMPLER_2D) { const at = unit++; gl.uniform1i(loc, at); u[key] = (t) => { gl.activeTexture(gl.TEXTURE0 + at); gl.bindTexture(gl.TEXTURE_2D, t); }; }
+        else if (type === gl.FLOAT) u[key] = (v) => gl.uniform1f(loc, v);
+        else if (type === gl.FLOAT_VEC2) u[key] = (v) => gl.uniform2fv(loc, v);
+        else if (type === gl.FLOAT_VEC3) u[key] = (v) => gl.uniform3fv(loc, v);
+        else if (type === gl.FLOAT_VEC4) u[key] = (v) => gl.uniform4fv(loc, v);
+        else if (type === gl.FLOAT_MAT4) u[key] = (v) => gl.uniformMatrix4fv(loc, false, v);
+        else u[key] = (v) => gl.uniform1i(loc, v);
+      }
+    },
+    use(vals) {
+      gl.useProgram(p);
+      for (const k in vals) if (u[k]) u[k](vals[k]);
+      return prog;
+    },
+    set(k, v) { if (u[k]) u[k](v); return prog; },
+  };
+  return prog;
+}
+
+function texture(gl, src, { srgb = false, repeat = false, mips = false, w, h } = {}) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  const f = srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8;
+  if (src) gl.texImage2D(gl.TEXTURE_2D, 0, f, gl.RGBA, gl.UNSIGNED_BYTE, src);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, f, w || 1, h || 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, w ? null : new Uint8Array([0, 0, 0, 255]));
+  const wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  if (mips) {
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (gl.aniso) gl.texParameterf(gl.TEXTURE_2D, gl.aniso.TEXTURE_MAX_ANISOTROPY_EXT, gl.grazing);
+  }
+  return t;
+}
+
+// Colour target; HDR when the device can, plain 8-bit when it can't.
+function target(gl, w, h, { samples = 0, depth = false, mips = false } = {}) {
+  const hdr = gl.colour;
+  const t = { w, h, fb: gl.createFramebuffer(), tex: gl.createTexture() };
+  gl.bindTexture(gl.TEXTURE_2D, t.tex);
+  t.levels = mips ? Math.min(5, 1 + Math.floor(Math.log2(Math.min(w, h)))) : 1;
+  gl.texStorage2D(gl.TEXTURE_2D, t.levels, hdr, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
+  const rbs = [];
+  if (samples || depth) {
+    const s = samples ? Math.min(samples, gl.getInternalformatParameter(gl.RENDERBUFFER, hdr, gl.SAMPLES)?.[0] ?? 0) : 0;
+    if (s > 1) {
+      t.ms = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.ms);
+      const c = gl.createRenderbuffer(); rbs.push(c);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, c);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s, hdr, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c);
+    }
+    const d = gl.createRenderbuffer(); rbs.push(d);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, d);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s > 1 ? s : 0, gl.DEPTH_COMPONENT24, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
+  }
+  t.bind = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, t.ms || t.fb); gl.viewport(0, 0, w, h); };
+  t.resolve = () => {
+    if (t.ms) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.ms);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.fb);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.ms);
+      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+    }
+    if (mips) { gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.generateMipmap(gl.TEXTURE_2D); }
+  };
+  t.free = () => { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); if (t.ms) gl.deleteFramebuffer(t.ms); rbs.forEach((r) => gl.deleteRenderbuffer(r)); };
+  return t;
+}
+
+function buffer(gl, data, kind = gl.ARRAY_BUFFER, usage = gl.STATIC_DRAW) {
+  const b = gl.createBuffer();
+  gl.bindBuffer(kind, b);
+  gl.bufferData(kind, data, usage);
+  return b;
+}
+return { clamp, mix, seg, smooth, ease, V, M, curve, context, program, texture, target, buffer };
+})();
+
+// ── src/shaders.js ──
+const _shaders = (() => {
+// All GLSL. Lights are baked; what moves here is the wave that switches them on,
+// the spear's own glow, the wet ground and the camera.
+
+const HASH = `
+float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
+float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+vec2 h22(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
+`;
+
+// 0 = dark, 1 = lamps burning; a little hot right behind the front
+const WAVE = `
+uniform vec4 uWave;  // SqWires front (x), burst radius from the sign, hall front (y), hall?
+uniform float uFront; // street front (x): runs on ahead while SqWires waits its turn
+float lit(vec3 w){
+  if(uWave.w>.5){float d=uWave.z-w.y;return smoothstep(-1.4,1.4,d)*(1.+.55*exp(-max(d,0.)*.45));}
+  float own=smoothstep(-6.8,-4.4,w.y)*smoothstep(-27.4,-26.2,w.x)*smoothstep(20.,18.6,w.x);
+  float d=mix(uFront,uWave.x,own)-w.x;
+  float a=smoothstep(-1.1,1.3,d)*(1.+.4*exp(-max(d,0.)*.35));
+  float r=uWave.y-distance(w.xz,vec2(0.,8.3));
+  return max(a,smoothstep(0.,2.2,r)*(1.+2.2*exp(-max(r,0.)*.42)));
+}
+`;
+
+// AgX look. Photos run it backwards first, so they come out the way they were taken.
+const TONE = `
+const mat3 AX=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
+const mat3 AY=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
+const vec3 LUM=vec3(.2126,.7152,.0722);
+vec3 curve(vec3 v){vec3 x2=v*v,x4=x2*x2;return 15.5*x4*x2-40.14*x4*v+31.96*x4-6.868*x2*v+.4298*x2+.1191*v-.00232;}
+vec3 tone(vec3 c,float sat){
+  vec3 v=pow(max(curve(clamp((log2(max(AX*c,1e-10))+12.47393)/16.5,0.,1.)),0.),vec3(1.24));
+  float l=dot(v,LUM);return AY*(l+sat*(v-l));
+}
+vec3 untone(vec3 d,float sat){
+  vec3 v=AX*d;float l=dot(v,LUM);v=pow(clamp(l+(v-l)/sat,0.,.97),vec3(1./1.24));
+  vec3 x=.1356+v*(3.0961+v*(-11.6392+v*(24.6661+v*(-24.7909+v*9.5317))));
+  for(int i=0;i<2;i++){vec3 x2=x*x,x4=x2*x2;x-=(curve(x)-v)/max(93.*x4*x-200.7*x4+127.84*x2*x-20.604*x2+.8596*x+.1191,.25);}
+  return max(AY*exp2(16.5*clamp(x,0.,1.)-12.47393),0.);
+}
+`;
+
+const FOG = `
+uniform vec4 uFog;   // colour, density
+vec3 fog(vec3 c,vec3 w,vec3 eye){float d=distance(w,eye);return mix(uFog.rgb,c,exp(-d*uFog.w));}
+`;
+
+const world = {
+  vs: `
+layout(location=0) in vec4 aP;layout(location=1) in vec4 aN;layout(location=2) in vec2 aU;layout(location=3) in vec2 aL;
+layout(location=4) in vec4 aC;layout(location=5) in vec4 aA;layout(location=6) in vec4 aB;
+uniform mat4 uVP,uM;uniform vec3 uO;uniform float uS,uUv;
+out vec3 vW,vN,vA,vB;out vec2 vU,vL;out vec4 vC;
+void main(){vec4 w=uM*vec4(uO+aP.xyz*uS,1.);vW=w.xyz;vN=mat3(uM)*aN.xyz;vU=aU/uUv;vL=vec2(aL.x,1.-aL.y);
+vC=vec4(aC.rgb*aC.rgb*1.5,aP.w/65535.);vA=aA.rgb;vB=aB.rgb;gl_Position=uVP*w;}`,
+  fs: (wet) => `
+in vec3 vW,vN,vA,vB;in vec2 vU,vL;in vec4 vC;out vec4 o;
+uniform sampler2D tC,tN,tA,tB;
+uniform vec3 uEye,uMoon,uLamp,uSa,uSb,uSc,uNc;uniform vec4 uNp;
+uniform vec2 uRange;uniform float uTex,uBump,uRelief,uClip,uGloss,uTime;
+${wet ? 'uniform sampler2D tR,tW;uniform vec2 uRes,uPud;uniform float uWet,uLod,uStreet;' + HASH : ''}
+${WAVE}${FOG}
+void main(){
+  if(vW.z<uClip)discard;
+  vec2 uv=vec2(vU.x,-vU.y);
+  vec3 alb=vC.rgb;if(uTex>.5)alb*=texture(tC,uv).rgb;
+${wet ? `
+  float paint=0.;
+  if(uStreet>.5){ // worn centre line; it rushes past underneath
+    float wy=fwidth(vW.y)*.6,wx=fwidth(vW.x)*.12,fx=fract(vW.x/5.);
+    paint=smoothstep(.07+wy,.07-wy,abs(vW.y+8.4))*min(1.,.09/max(wy,.001))*smoothstep(0.,.01+wx,fx)*smoothstep(.54+wx,.53,fx);
+    paint*=smoothstep(.26,.50,vn(vW.xy*vec2(6.,11.))*.6+vn(vW.xy*37.)*.4)*smoothstep(-21.,-24.,vW.x);
+    alb=mix(alb*2.2,vec3(.50,.40,.20),paint);
+  }` : ''}
+  vec3 N=normalize(vN),V=normalize(uEye-vW),Np=N;
+  if(uBump>0.){
+    vec2 t=(texture(tN,uv).xy*2.-1.)*uBump;
+    vec3 p1=dFdx(vW),p2=dFdy(vW);vec2 d1=dFdx(vU),d2=dFdy(vU);
+    vec3 q1=cross(p2,N),q2=cross(N,p1),T=q1*d1.x+q2*d2.x,B=q1*d1.y+q2*d2.y;
+    float m=max(dot(T,T),dot(B,B));
+    if(m>0.)Np=normalize((T*t.x+B*t.y)*inversesqrt(m)+N);
+  }
+  vec3 a=texture(tA,vL).rgb,b=texture(tB,vL).rgb;
+  a=(a*a+vA*vA)*uRange.x;b=(b*b+vB*vB)*uRange.y;
+  float k=lit(vW);
+  float rel=max(.25,1.+uRelief*(Np.z-N.z));
+  vec3 E=a*uMoon+b*k*uLamp*rel;
+  // the spear lights whatever it passes: nearest point on the shaft
+  vec3 ab=uSb-uSa;vec3 L=uSa+ab*clamp(dot(vW-uSa,ab)/dot(ab,ab),0.,1.)-vW;
+  float d2=dot(L,L);L*=inversesqrt(d2+1e-4);
+  float at=1./(d2+.25);
+  vec3 S=uSc*at;
+  E+=S*max(dot(Np,L),0.);
+  vec3 Ln=uNp.xyz-vW;float n2=dot(Ln,Ln);E+=uNc*uNp.w*(max(dot(Np,normalize(Ln)),0.)*.8+.2)/(n2+1.6);
+  float gl=max(vC.a,uGloss);
+  vec3 H=normalize(L+V);
+  float sp=pow(max(dot(Np,H),0.),mix(14.,140.,gl))*mix(.10,1.6,gl);
+  vec3 c=alb*E+S*sp;
+  // baked light has no direction, so gloss borrows a soft highlight from above
+  if(gl>.05){float f=pow(1.-max(dot(Np,V),0.),4.);c+=(b*k*uLamp*.55+a*uMoon*.5)*gl*(f*.55+.05);}
+${wet ? `
+  float pud=texture(tW,vW.xy*.043).b*.65+texture(tW,vW.yx*.117+.3).b*.35;
+  pud=smoothstep(uPud.x,uPud.y,pud);
+  vec2 s=gl_FragCoord.xy/uRes;
+  float nv=max(dot(N,V),0.);
+  float F=mix(.045,1.,pow(1.-nv,4.2));
+  vec2 off=vec2(Np.x-N.x,(Np.y-N.y)*1.4)*mix(.075,.018,pud);
+  float dist=distance(vW,uEye);
+  off*=clamp(6./dist,.12,1.);
+  float sm=mix(.055,.006,pud)*clamp(7./dist,.2,1.);
+  float lod=mix(uLod,uLod*.35,pud),jit=(h21(gl_FragCoord.xy)-.5)*.5;
+  vec3 r=vec3(0.);
+  for(int i=0;i<5;i++){float t=(float(i)-2.)/2.+jit;r+=textureLod(tR,s+off+vec2(0.,t*sm),lod).rgb*(1.-.35*abs(t));}
+  r/=3.95;
+  float wt=uWet*mix(.50,1.,pud)*(1.-.6*paint);
+  c=c*(1.-.45*wt)*(1.-F*wt*.6)+r*wt*(F*.95+.085);
+` : ''}
+  o=vec4(fog(c,vW,uEye),1.);
+}`,
+};
+
+// ── sky: stars, moon, thin cloud, and the Arch ──
+const sky = {
+  vs: `out vec2 vP;void main(){vP=vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.;gl_Position=vec4(vP,.99999,1.);}`,
+  fs: `
+in vec2 vP;out vec4 o;
+uniform vec3 uR,uU,uF,uMoonDir,uArchDir;uniform vec2 uTan;uniform float uTime,uGlow,uArch,uOff;
+${HASH}
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+7.1;a*=.5;}return s;}
+void main(){
+  vec2 sp=vec2(vP.x,vP.y-uOff)*uTan;
+  vec3 d=normalize(uF+uR*sp.x+uU*sp.y);
+  float z=max(d.z,0.);
+  vec3 c=mix(vec3(.0105,.0150,.030),vec3(.0016,.0030,.0085),pow(z,.45));
+  c+=vec3(.060,.034,.016)*uGlow*exp(-max(d.z,0.)*7.);
+  // stars on a cube-ish lattice
+  vec3 a=abs(d);vec2 q=a.z>a.x&&a.z>a.y?d.xy/a.z:a.x>a.y?d.yz/a.x:d.xz/a.y;
+  float face=a.z>a.x&&a.z>a.y?1.:a.x>a.y?2.:3.;
+  for(int i=0;i<2;i++){
+    vec2 g=q*(i==0?46.:95.)+face*17.;vec2 id=floor(g);vec2 r=h22(id+float(i)*9.);
+    float s=length(fract(g)-.2-.6*r);
+    float m=pow(h21(id+3.7),i==0?9.:13.);
+    float px=min(fwidth(g.x)*.9,.16)+.02;
+    c+=mix(vec3(.75,.85,1.),vec3(1.,.86,.7),r.x)*m*smoothstep(px+.045,0.,s)*(.75+.25*sin(uTime*(1.+3.*r.y)+r.x*40.))*(i==0?1.7:.9)*smoothstep(-.02,.22,d.z);
+  }
+  // cloud, lit from below by the city and above by the moon
+  vec2 p=d.xy/(z+.16);
+  float cl=smoothstep(.46,.86,fbm(p*1.25+vec2(uTime*.006,2.)))*smoothstep(.02,.22,d.z);
+  float mo=dot(d,uMoonDir);
+  c=mix(c,vec3(.017,.021,.034)+vec3(.12,.14,.18)*pow(max(mo,0.),14.)+vec3(.030,.017,.008)*uGlow*(1.-z),cl*.62);
+  // moon
+  float mf=dot(uMoonDir,uF);
+  vec2 mu=mf>.05?(sp-vec2(dot(uMoonDir,uR),dot(uMoonDir,uU))/mf)*mf/.036:vec2(99.);
+  float r=length(mu)*.036;
+  float disc=smoothstep(1.02,.96,r/.036);
+  float mare=.72+.4*fbm(mu*1.6+3.)-.35*smoothstep(.45,.7,fbm(mu*1.1+9.));
+  c=mix(c,vec3(1.,.95,.84)*mare*1.5*(.55+.45*smoothstep(1.,.2,r/.036)),disc*(1.-cl*.5));
+  c+=vec3(.55,.62,.8)*(.020/(1.+pow(r*22.,2.))+.006*exp(-r*5.));
+  // the Arch: the real weighted catenary, in feet
+  if(uArch>0.&&dot(d,uArchDir)>0.){
+    vec3 ax=normalize(cross(uArchDir,vec3(0,0,1)));
+    float w=dot(d,vec3(uArchDir.xy,0.));
+    vec2 f=vec2(dot(d,ax),d.z)/w/uArch*625.;
+    float k=clamp(.0100333*f.x,-4.,4.),sl=.69*sinh(k),e=(f.y-693.8597+68.7672*cosh(k))/sqrt(1.+sl*sl);
+    float wd=mix(27.,9.,clamp(f.y/625.,0.,1.));
+    float px=fwidth(f.y)+.5;
+    float m=smoothstep(wd+px,wd-px,abs(e))*step(-5.,f.y)*step(abs(f.x),312.);
+    float side=e/wd*dot(vec2(sl,1.)/sqrt(1.+sl*sl),vec2(-.90,.44));      // steel turning away from the light
+    vec3 st=mix(vec3(.085,.10,.14),vec3(.27,.30,.37),smoothstep(-.45,.70,side));
+    st+=vec3(.55,.33,.15)*uGlow*exp(-max(f.y,0.)/190.)*.8;
+    c=mix(c,st*.75,m);
+  }
+  o=vec4(c,1.);
+}`,
+};
+
+// ── bulbs and their halo ──
+const glow = {
+  vs: `
+layout(location=0) in vec3 aP;layout(location=1) in float aR;layout(location=2) in vec3 aC;layout(location=3) in float aF;
+uniform mat4 uVP;uniform vec2 uRes;uniform float uPx,uTime,uGain,uClip,uFar;
+${WAVE}
+out vec2 vP;out vec3 vC;out float vK;out vec2 vF;
+const float Q=11.;
+void main(){
+  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+  vec4 q=uVP*vec4(aP,1.);
+  float f=1.+(aF>1.?.16*sin(uTime*11.+aF*50.)+.13*sin(uTime*17.3+aF*91.):.05*sin(uTime*2.1+aF*60.));
+  float k=lit(aP)*f*uGain;
+  float r=aR*uPx/max(q.w,.05),m=max(r,.62);
+  vK=k*pow(r/m,1.2);vC=aC;vP=c*Q;vF=vec2(aF>1.?smoothstep(.62,1.6,r):0.,.35*sin(uTime*3.1+aF*70.)+.2*sin(uTime*7.7+aF*31.));
+  q.z=(1.000381-.16003/max(q.w-.10,.09))*q.w;       // 10 cm nearer, so a bulb never sinks into its own fitting
+  q.xy+=c*m*Q/uRes*2.*q.w;
+  if(aP.z<uClip||aP.y<uFar||k<.004)q=vec4(2,2,2,1);
+  gl_Position=q;
+}`,
+  fs: `
+in vec2 vP;in vec3 vC;in float vK;in vec2 vF;out vec4 o;
+void main(){float r=length(vP);float w=max(0.,1.-r/11.);w*=w;
+vec2 f=vP-vec2(0.,.7);f.x=(f.x-vF.y*max(f.y,0.)*.35)*(1.45+.62*clamp(f.y,-.4,2.));f.y*=f.y>0.?.44:.95;   // candle flames are drops, not balls
+float c=smoothstep(1.25,.70,mix(r,length(f),vF.x));
+o=vec4((mix(vC,vec3(1.,.88,.68),.65*c)*c*7.+vC*(.55/(1.+r*r*.55)+.020)*w)*vK,1.);}`,
+};
+
+// ── lit windows, curtains, frosted door glass, night outside the hall ──
+const pane = {
+  vs: `
+layout(location=0) in vec3 aP;layout(location=1) in vec2 aU;layout(location=2) in vec4 aK;
+uniform mat4 uVP,uM;out vec3 vW;out vec2 vU;out vec4 vK;
+void main(){vec4 w=uM*vec4(aP,1.);vW=w.xyz;vU=aU;vK=aK;gl_Position=uVP*w;}`,
+  fs: `
+in vec3 vW;in vec2 vU;in vec4 vK;out vec4 o;  // kind, seed, lit, aspect
+uniform vec3 uEye;uniform float uTime,uClip,uInside;
+${HASH}${WAVE}${FOG}
+void main(){
+  if(vW.z<uClip)discard;
+  vec2 u=vU;float k=vK.x,s=vK.y;vec3 c;
+  vec3 V=normalize(vW-uEye);
+  if(k<.5){ // curtain
+    float x=abs(u.x-.5)*2.;
+    float drape=smoothstep(.40,.52,x+.10*u.y*u.y);
+    float fold=.62+.38*sin(u.x*92.+sin(u.y*3.+s*9.)*1.2);
+    float g=exp(-dot(u-vec2(.5,.52),u-vec2(.5,.52))*5.);
+    vec3 room=vec3(1.,.60,.27)*(.30+1.15*g)*(.94+.06*sin(u.x*170.));
+    room*=1.-.35*smoothstep(.30,.0,u.y);
+    c=mix(room,vec3(.62,.20,.13)*(.18+.75*g)*fold,drape);
+    c+=vec3(1.,.72,.40)*1.6*smoothstep(.085,.05,length((u-vec2(.5,.60))*vec2(1.,1.25)))*(1.-drape);
+  }else if(k<1.5){ // old wavy glass, candle-lit room behind
+    float n=vn(u*vec2(7.,3.)*vK.w+s*30.)*.6+vn(u*vec2(21.,8.)*vK.w+s*11.)*.4;
+    float g=exp(-pow((u.y-.32)*1.7,2.));
+    c=vec3(1.,.56,.23)*(.16+.62*g)*(.72+.56*n);
+    c+=vec3(1.,.70,.36)*.8*smoothstep(.62,.9,vn(u*vec2(9.,13.)*vK.w+vec2(s*7.,uTime*.12)))*g;
+    c*=1.-uInside*.8;
+  }else if(k<2.5){ // townhouses
+    float t=lit(vW+vec3(h11(s*91.)*5.,0.,0.))*vK.z;
+    float x=abs(u.x-.5)*2.;
+    vec3 on=vec3(1.,.62,.30)*(.20+.55*exp(-dot(u-.5,u-.5)*4.))*mix(1.,.35+.2*sin(u.x*70.),smoothstep(.5,.7,x));
+    vec3 off=vec3(.010,.014,.024)*(1.+2.*u.y);
+    c=mix(off,on,min(t,1.4));
+  }else{ // night seen from inside
+    c=mix(vec3(.013,.020,.040),vec3(.0035,.0070,.019),u.y);
+    c+=vec3(.05,.026,.010)*exp(-u.y*5.);
+    vec2 g=vec2(u.x*vK.w,u.y)*13.+V.xy*3.+s*13.;vec2 id=floor(g);vec2 r=h22(id);
+    c+=mix(vec3(.8,.88,1.),vec3(1.,.86,.68),r.x)*.16*pow(h21(id+4.),7.)*smoothstep(.16,.02,length(fract(g)-.25-.5*r))*smoothstep(.15,.5,u.y);
+  }
+  o=vec4(fog(c,vW,uEye),1.);
+}`,
+};
+
+// ── a photo with depth, set back behind the glass ──
+const photo = {
+  vs: `
+uniform mat4 uVP;uniform vec3 uC;uniform vec2 uH;out vec3 vW;out vec2 vU;
+void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1);vU=c;vW=uC+vec3((c.x*2.-1.)*uH.x,0.,(c.y*2.-1.)*uH.y);gl_Position=uVP*vec4(vW,1.);}`,
+  fs: `
+in vec3 vW;in vec2 vU;out vec4 o;
+uniform sampler2D tP,tD;uniform vec3 uEye,uFrom;uniform vec2 uH;uniform float uOn,uAmp,uClip,uShade,uExp,uSat,uTime;   // uFrom: where the light starts (x, z), how far it has to spread
+${HASH}${FOG}${TONE}
+void main(){
+  if(vW.z<uClip)discard;
+  vec3 v=vW-uEye;vec2 sl=v.xz/max(v.y,.2)/(uH*2.);
+  vec2 uv=vU;float A=uAmp;
+  // walk the view ray through the depth map
+  float h=.5*A,st=A/9.,ph=h,pd=0.;
+  for(int i=0;i<10;i++){
+    vec2 q=vU-sl*h;float d=(texture(tD,vec2(q.x,1.-q.y)).r-.5)*A;
+    if(h<=d){float a=d-h,b=ph-pd;float t=a/(a+b+1e-5);uv=vU-sl*mix(h,ph,t);break;}
+    ph=h;pd=d;h-=st;uv=q;
+  }
+  vec3 c=untone(texture(tP,vec2(uv.x,1.-uv.y)).rgb*.945,uSat)/uExp;
+  vec2 e=smoothstep(vec2(0.),vec2(.07,.05),vU)*smoothstep(vec2(0.),vec2(.07,.05),1.-vU);
+  c*=mix(1.,e.x*e.y,uShade);
+  if(uOn<1.){ // the spear's light runs across it: bright edge, hot just behind, then the picture as it is
+    vec2 p=vW.xz;float k=uOn*1.45-distance(p,uFrom.xy)/uFrom.z-.10*vn(p*5.+uTime*.7)-.06*vn(p*17.-uTime),go=smoothstep(0.,.05,uOn)*(1.-smoothstep(.72,1.,uOn));
+    vec2 g=p*64.;vec2 n=floor(g);float gold=(exp(-k*k*420.)*.6+exp(-k*k*70.)*9.*pow(h21(n+floor(uTime*18.)),20.)*smoothstep(.26,.04,length(fract(g)-.26-.48*h22(n+3.1))))*go;
+    c=c*mix(vec3(.010,.015,.027),vec3(1.+1.3*exp(-max(k,0.)*8.)*go),smoothstep(0.,.15,k))+vec3(1.,.55,.18)*gold;
+  }
+  o=vec4(fog(c,vW,uEye),1.);
+}`,
+};
+
+// ── framed prints along the hall ──
+const print = {
+  vs: `
+layout(location=0) in vec3 aP;layout(location=1) in vec2 aU;uniform mat4 uVP;out vec3 vW;out vec2 vU;
+void main(){vW=aP;vU=aU;gl_Position=uVP*vec4(aP,1.);}`,
+  fs: `
+in vec3 vW;in vec2 vU;out vec4 o;uniform sampler2D tP;uniform vec3 uEye;uniform float uClip,uExp,uSat;
+${WAVE}${FOG}${TONE}
+void main(){if(vW.z<uClip)discard;o=vec4(fog(untone(texture(tP,vU).rgb*.92,uSat)/uExp*(.015+.62*lit(vW)),vW,uEye),1.);}`,
+};
+
+// ── the spear ──
+const spear = {
+  vs: `
+layout(location=0) in vec3 aP;layout(location=1) in vec4 aN;uniform mat4 uVP,uM;uniform float uK;
+out vec3 vW,vN,vL;out float vP;
+void main(){vL=aP;vec4 w=uM*vec4((aP-vec3(.5,0.,0.))*uK,1.);vW=w.xyz;vN=mat3(uM)*aN.xyz;vP=aN.w*127.;gl_Position=uVP*w;}`,
+  fs: `
+in vec3 vW,vN,vL;in float vP;out vec4 o;
+uniform vec3 uEye;uniform float uGlow,uTime,uAmb,uClip,uRise,uBand;
+vec3 env(vec3 r){
+  vec3 c=mix(vec3(.035,.026,.022),vec3(.020,.030,.062),smoothstep(-.4,.7,r.z));
+  c+=vec3(1.,.62,.30)*(1.5*pow(max(dot(r,normalize(vec3(-.4,-.6,.70))),0.),18.)+.9*pow(max(dot(r,normalize(vec3(.75,-.35,.45))),0.),30.)+.5*pow(max(dot(r,normalize(vec3(.1,.9,.4))),0.),10.));
+  c+=vec3(.9,.6,.32)*.40*smoothstep(.16,.0,abs(r.z-.10));
+  float b=abs(fract(vW.x*.18+vW.y*.12+r.x*.5)-.5);
+  c+=vec3(1.,.66,.34)*smoothstep(.09,.0,b)*.55*smoothstep(-.2,.4,r.z);
+  return c;
+}
+void main(){
+  if(vW.z<uClip)discard;
+  vec3 N=normalize(vN),V=normalize(uEye-vW);if(dot(N,V)<0.)N=-N;
+  vec3 r=reflect(-V,N);float f=pow(1.-max(dot(N,V),0.),5.);
+  vec3 g=vec3(1.,.66,.25);float rough=vP<.5?.0:vP<1.5?.25:vP<2.5?.05:1.;
+  vec3 e=mix(env(r),env(N)*.8,rough);
+  vec3 c=e*mix(g,vec3(1.),f)*(vP>2.5?.35:1.25)*uAmb;
+  if(vP>2.5)c*=vec3(.55,.34,.24)*(1.+.3*sin(vL.x*2600.));
+  float tip=smoothstep(.45,.0,vL.x);
+  float rim=pow(1.-max(dot(N,V),0.),1.6);
+  float flow=pow(.5+.5*sin(vL.x*26.+uTime*13.),6.)*smoothstep(.95,.3,vL.x);
+  c+=vec3(1.,.47,.13)*uGlow*(.06+1.1*f+tip*(vP<.5?1.:.4)*(.14+1.5*rim)+.55*flow*(.25+rim));
+  float b=vL.x-uRise;c+=vec3(1.,.66,.28)*uBand*(exp(-b*b*900.)*2.6+.7*exp(-max(b,0.)*9.)*step(0.,b));
+  o=vec4(c,1.);
+}`,
+};
+
+// ── light ribbons: the spear's wake, and the names it writes ──
+const ribbon = {
+  vs: `
+layout(location=0) in vec3 aP;layout(location=1) in vec3 aT;layout(location=2) in vec3 aS;  // side, distance along, cap
+uniform mat4 uVP,uM;uniform vec3 uEye;uniform float uW,uTaper;
+out vec3 vS;out vec3 vW;
+void main(){vec4 w=uM*vec4(aP,1.);vec3 T=mat3(uM)*aT;vec3 s=cross(T,uEye-w.xyz);s/=max(length(s),1e-5);
+w.xyz+=s*aS.x*uW*mix(1.,aS.y,uTaper)+T*aS.z*uW;vS=aS;vW=w.xyz;gl_Position=uVP*w;}`,
+  names: `
+in vec3 vS;in vec3 vW;out vec4 o;uniform float uHead,uTime,uGain,uClip;uniform vec3 uCol;
+void main(){
+  if(vS.y>uHead||vW.z<uClip)discard;
+  float s=min(length(vS.xz),1.),d=uHead-vS.y;
+  float hot=exp(-d*2.2);
+  float core=smoothstep(.30,.14,s);
+  float hum=.93+.07*sin(uTime*2.3+vS.y*3.)*sin(uTime*1.1+vS.y*.7);
+  vec3 c=mix(vec3(1.,.50,.15),vec3(1.,.80,.50),smoothstep(.24,.04,s)*.85+hot*.5)*core*(1.9+9.*hot)+uCol*(exp(-s*3.4)*.95*(1.+3.*hot)+exp(-s*s*6.)*.16)*(1.-s);
+  o=vec4(c*hum*uGain,1.);
+}`,
+  // light racing round a window: a hot head, a long tail, and a glow that stays a moment
+  trace: `
+in vec3 vS;in vec3 vW;out vec4 o;uniform float uHead,uTime,uGain,uStay,uClip;uniform vec3 uCol;${HASH}
+void main(){
+  float d=uHead-vS.y;if(d<0.||vW.z<uClip)discard;
+  float s=min(length(vS.xz),1.)/mix(.25,1.,smoothstep(0.,.5,d));if(s>1.)discard;
+  float near=exp(-d*1.7)*uGain,bead=pow(vn(vec2(vS.y*7.,uTime*5.)),3.)*uStay;
+  o=vec4((mix(uCol,vec3(1.,.78,.42),.7)*smoothstep(.30,.02,s)*(8.*near+.22*uStay+2.6*bead)+uCol*exp(-s*s*7.)*(1.7*near+.10*uStay+.5*bead))*(1.-s*s),1.);
+}`,
+  wake: `
+in vec3 vS;in vec3 vW;out vec4 o;uniform float uTime,uGain,uClip,uCore,uSeed;uniform vec3 uCol;${HASH}
+void main(){
+  if(vW.z<uClip)discard;
+  float s=abs(vS.x),a=vS.y,edge=1.-s*s;
+  float flow=vn(vec2(vS.x*2.5+uSeed*9.,a*8.-uTime*6.)),bead=pow(vn(vec2(uSeed*31.,a*15.-uTime*9.)),4.);
+  vec3 haze=uCol*exp(-s*s*5.)*a*(.35+.9*flow);
+  vec3 wisp=mix(uCol,vec3(1.,.80,.46),.75)*smoothstep(.30,.02,s)*a*a*(1.1+11.*bead)+uCol*exp(-s*s*7.)*a*a*(.35+1.8*bead);
+  o=vec4(mix(haze,wisp,uCore)*uGain*edge,1.);
+}`,
+};
+
+// ── sparks and drifting dust ──
+const spark = {
+  vs: `
+layout(location=0) in vec4 aP;layout(location=1) in vec3 aV;layout(location=2) in vec4 aC;
+uniform mat4 uVP;uniform vec3 uEye;uniform vec2 uRes;
+out vec2 vP;out vec4 vC;
+void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+vec4 a=uVP*vec4(aP.xyz,1.),b=uVP*vec4(aP.xyz-aV,1.);
+vec2 asp=vec2(uRes.x/uRes.y,1.);vec2 d=(a.xy/a.w-b.xy/b.w)*asp;float l=length(d);d=l>1e-4?d/l:vec2(1,0);
+float r=clamp(aP.w/a.w,1.1/uRes.y,.008);
+vec4 q=c.x>0.?a:b;if(a.w<.1||b.w<.1){gl_Position=vec4(2,2,2,1);return;}
+q.xy+=(d*c.x+vec2(-d.y,d.x)*c.y)*r/asp*q.w;
+vP=vec2(c.x*(1.+l/(2.*r)),c.y);vC=vec4(aC.rgb*smoothstep(.4,2.,a.w),l/(2.*r));      // motes right at the lens stay small and faint
+gl_Position=q;}`,
+  fs: `
+in vec2 vP;in vec4 vC;out vec4 o;
+void main(){float x=max(abs(vP.x)-vC.a,0.);float d=length(vec2(x,vP.y));float a=max(0.,1.-d);o=vec4(vC.rgb*a*a,1.);}`,
+};
+
+// ── a glint: a hot point with a soft halo and four fine rays ──
+const flare = {
+  vs: `uniform mat4 uVP;uniform vec3 uP,uR,uU;uniform vec2 uTurn;out vec2 vP,vQ;
+void main(){vP=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;vQ=vec2(vP.x*uTurn.x-vP.y*uTurn.y,vP.x*uTurn.y+vP.y*uTurn.x);gl_Position=uVP*vec4(uP+uR*vP.x+uU*vP.y,1.);}`,
+  fs: `
+in vec2 vP,vQ;out vec4 o;uniform float uGain,uRay,uRing;   // uRing: a shockwave this far out, instead of a point
+void main(){float r=length(vP);if(r>1.)discard;float c;
+if(uRing>0.){float d=r-uRing;c=(exp(-d*d*11000.)+.14*exp(-d*d*240.)*step(d,0.))*(1.-r);}
+else{vec2 q=abs(vQ);c=(.010/(r*r+.0040)+.34*exp(-r*r*12.)+uRay*(exp(-q.y*60.-q.x*5.5)+exp(-q.x*60.-q.y*5.5)))*(1.-r)*(1.-r);}
+o=vec4(mix(vec3(1.,.44,.11),vec3(1.,.74,.40),min(c*.5,1.))*c*uGain,1.);}`,
+};
+
+// ── wine glasses, drawn as rims of light ──
+const glass = {
+  vs: `
+layout(location=0) in vec3 aP;layout(location=1) in vec3 aN;layout(location=2) in vec3 aI;uniform mat4 uVP;out vec3 vW,vN;
+void main(){vW=aP+aI;vN=aN;gl_Position=uVP*vec4(vW,1.);}`,
+  fs: `
+in vec3 vW,vN;out vec4 o;uniform vec3 uEye;uniform float uClip;${WAVE}
+void main(){if(vW.z<uClip)discard;vec3 N=normalize(vN),V=normalize(uEye-vW);float f=pow(1.-abs(dot(N,V)),2.6);
+vec3 r=reflect(-V,N);float s=pow(max(dot(r,normalize(vec3(.2*sign(vW.x),-.2,1.))),0.),40.)+.6*pow(max(dot(r,normalize(vec3(-.5,.6,.5))),0.),60.);
+float k=lit(vW);o=vec4((vec3(1.,.70,.42)*(f*.16+s*1.6)*k+vec3(.3,.4,.6)*f*.02),1.);}`,
+};
+
+// ── post ──
+const FULL = `out vec2 vU;void main(){vU=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(vU*2.-1.,0.,1.);}`;
+const down = {
+  vs: FULL,
+  fs: `in vec2 vU;out vec4 o;uniform sampler2D tS;uniform vec2 uT;uniform float uFirst;
+vec3 s(vec2 d){vec3 c=texture(tS,vU+d*uT).rgb;return min(c,vec3(40.));}
+float w(vec3 c){return uFirst>.5?1./(1.+max(c.r,max(c.g,c.b))*.35):1.;}
+void main(){
+  vec3 a=s(vec2(-1,-1)),b=s(vec2(1,-1)),c=s(vec2(-1,1)),d=s(vec2(1,1)),e=s(vec2(0));
+  float wa=w(a),wb=w(b),wc=w(c),wd=w(d),we=w(e)*2.;
+  o=vec4((a*wa+b*wb+c*wc+d*wd+e*we)/(wa+wb+wc+wd+we),1.);}`,
+};
+const up = {
+  vs: FULL,
+  fs: `in vec2 vU;out vec4 o;uniform sampler2D tS;uniform vec2 uT;uniform float uA;
+void main(){vec3 c=texture(tS,vU).rgb*4.;
+c+=(texture(tS,vU+vec2(uT.x,0)).rgb+texture(tS,vU-vec2(uT.x,0)).rgb+texture(tS,vU+vec2(0,uT.y)).rgb+texture(tS,vU-vec2(0,uT.y)).rgb)*2.;
+c+=texture(tS,vU+uT).rgb+texture(tS,vU-uT).rgb+texture(tS,vU+vec2(uT.x,-uT.y)).rgb+texture(tS,vU+vec2(-uT.x,uT.y)).rgb;
+o=vec4(c/16.*uA,1.);}`,
+};
+const final = {
+  vs: FULL,
+  fs: `in vec2 vU;out vec4 o;
+uniform sampler2D tS,tB,tF;uniform vec2 uRes,uVan,uPan;uniform float uExp,uBloom,uBlur,uSpeed,uTime,uVig,uFade,uSat;
+${HASH}${TONE}
+void main(){
+  vec2 d=vU-uVan;vec3 c;
+  if(uSpeed>.002||abs(uPan.x)>.002){
+    c=vec3(0.);float j=h21(gl_FragCoord.xy+fract(uTime)*60.);
+    for(int i=0;i<7;i++){float t=(float(i)+j)/7.;c+=texture(tS,vU-d*t*uSpeed*smoothstep(.02,.55,length(d))+uPan*(t-.5)).rgb;}
+    c/=7.;
+  }else c=texture(tS,vU).rgb;
+  vec3 b=texture(tB,vU).rgb;
+  if(uBlur>.001)c=mix(c,texture(tF,vU).rgb,uBlur);
+  c=mix(c,b,uBloom);
+  c*=uExp*(1.-uVig*smoothstep(.25,1.05,length((vU-uVan)*vec2(.92,1.12))*1.25));
+  c=tone(c,uSat);
+  float g=h21(gl_FragCoord.xy+fract(uTime*7.)*91.)-.5;
+  c+=g*.022*(1.-.5*dot(c,vec3(.33)));
+  o=vec4(c*uFade,1.);
+}`,
+};
+return { world, sky, glow, pane, photo, print, spear, ribbon, spark, flare, glass, down, up, final };
+})();
+
+// ── src/loader.js ──
+const _loader = (() => {
+// Getting the world's files onto the phone, and unpacking them.
+
+// phones drop requests; try again before giving up
+async function get(url, as, tries = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${r.status} ${url}`);
+      return await r[as]();
+    } catch (e) {
+      if (i >= tries) throw e;
+      await new Promise((ok) => setTimeout(ok, 300 * i * i));
+    }
+  }
+}
+
+// Unpacks a world .bin. Layout is written by tools/pack.py: delta-coded columns, high bytes then low bytes.
+// The worker below runs a copy of this, so it can't use anything from outside itself.
+async function unpack(buf) {
+  const start = new Uint8Array(buf, 0, 2);
+  if (start[0] === 0x1f && start[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();     // some hosts already unzip it in transit
+  const hl = new DataView(buf).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
+  const b = new Uint8Array(buf, 4 + hl);
+  const n = head.verts, m = head.idx;
+  const out = new Uint8Array(n * 32), o16 = new Uint16Array(out.buffer), idx = new Uint32Array(m);
+  const c16 = [0, 1, 2, 3, 6, 7, 8, 9], c8 = [8, 9, 10, 20, 21, 22, 24, 25, 26, 28, 29, 30];
+  let p = 0;
+  const lo = n * c16.length;
+  for (const c of c16) {
+    let v = 0;
+    for (let i = 0, k = c; i < n; i++, p++, k += 16) { v = (v + (b[p] << 8) + b[p + lo]) & 0xffff; o16[k] = v; }
+  }
+  p = lo * 2;
+  for (const c of c8) {
+    let v = 0;
+    for (let i = 0, k = c; i < n; i++, p++, k += 32) { v = (v + b[p]) & 255; out[k] = v; }
+  }
+  for (let i = 0, v = 0; i < m; i++) {
+    const z = (b[p + i] << 16) | (b[p + m + i] << 8) | b[p + 2 * m + i];
+    v += z & 1 ? -((z + 1) >> 1) : z >> 1;
+    idx[i] = v;
+  }
+  return { head, verts: out.buffer, idx: idx.buffer };
+}
+
+// Unpacks off the main thread, so the walk never stutters; or on it, if the phone won't run a worker.
+// The worker is made from the function above, not from a file of its own that could go missing.
+function unpacker() {
+  const jobs = new Map();
+  let worker = null, n = 0;
+  const here = () => { worker = null; jobs.forEach(([ok, no, buf]) => unpack(buf).then(ok, no)); jobs.clear(); };
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([`${unpack}
+onmessage = ({ data: [id, buf] }) => unpack(buf).then((d) => postMessage([id, d], [d.verts, d.idx]), (e) => postMessage([id, null, String(e)]));`], { type: 'text/javascript' })));
+    worker.onerror = here;
+    worker.onmessage = ({ data: [id, d, why] }) => { const [ok, no] = jobs.get(id); jobs.delete(id); if (d) ok(d); else no(new Error(why)); };
+  } catch { /* unpack here */ }
+  return {
+    run: (buf) => (worker ? new Promise((ok, no) => { jobs.set(++n, [ok, no, buf]); worker.postMessage([n, buf]); }) : unpack(buf)),
+    stop: () => worker?.terminate(),
+  };
+}
+return { get, unpacker };
+})();
+
+// ── src/world.js ──
+const _world = (() => {
+// Loads the baked world and draws one frame of it. Knows nothing about the story:
+// journey.js decides where the camera, spear and lights are.
+const G = _gl;
+const SH = _shaders;
+const { get, unpacker } = _loader;
+
+const { V, M } = G;
+const STAMP = '5526135f';                   // tools/build.py puts in one that changes whenever the files do
+const file = (name) => `assets/world/${name}?v=${STAMP}`;
+const PHOTOS = ['dublin', 'guinness', 'hot-chocolate', 'causeway-camera', 'causeway-kiss', 'ring'];
+const HINGE = { doorL: [-1.82, 0.19], doorR: [1.82, 0.19] };
+// where the framed prints hang in the hall: side, y, y, in the order tools/prints.py packs them
+const PRINTS = [[-1, 2.4], [1, 6.4], [-1, 10.4], [1, 14.4], [-1, 18.4], [1, 22.3]].flatMap(([side, y]) => [[side, y - 0.62], [side, y + 0.62]]);
+
+const BULB = { //        radius, colour
+  lantern: [0.070, [1.9, 1.10, 0.46]], shade: [0.055, [2.0, 1.25, 0.60]], string: [0.027, [1.35, 0.82, 0.38]], festoon: [0.036, [1.45, 0.88, 0.42]],
+  fairy: [0.0105, [1.5, 0.98, 0.52]], flame: [0.0155, [1.7, 0.80, 0.26]], pendant: [0.052, [1.7, 1.05, 0.50]], uplight: [0.030, [1.5, 0.70, 0.20]],
+};
+const MAT = {
+  brick: { bump: 1.0, relief: 0.55 }, rowlock: { bump: 1.0, relief: 0.55 }, timber: { bump: 0.8, relief: 0.3 }, ceil: { bump: 0.5, relief: 0 },
+  sign: { bump: 0, gloss: 0.12 }, flat: { bump: 0, tex: 0 },
+  pavers: { bump: 0.75, wet: 0.9, lod: 2.2, pud: [0.44, 0.62] }, asphalt: { bump: 0.8, wet: 0.95, lod: 2.3, pud: [0.47, 0.60], street: 1 }, floor: { bump: 0.35, wet: 0.55, lod: 2.6, pud: [0.2, 0.9] },
+};
+
+async function bitmap(name) {
+  const b = await get(file(name + '.webp'), 'blob');
+  if (self.createImageBitmap) {
+    try { return await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch { /* older Safari */ }
+  }
+  const im = new Image();
+  im.src = URL.createObjectURL(b);
+  await im.decode();
+  return im;
+}
+
+async function createWorld(canvas, { mobile = false, safe, onProgress = () => {} } = {}) {
+  const gl = G.context(canvas);
+  if (!gl) return null;
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+
+  // ── programs (kick off compiles before anything else) ──
+  const P = {
+    solid: G.program(gl, SH.world.vs, SH.world.fs(false), 'solid'), wet: G.program(gl, SH.world.vs, SH.world.fs(true), 'wet'),
+    sky: G.program(gl, SH.sky.vs, SH.sky.fs, 'sky'), glow: G.program(gl, SH.glow.vs, SH.glow.fs, 'glow'), pane: G.program(gl, SH.pane.vs, SH.pane.fs, 'pane'),
+    photo: G.program(gl, SH.photo.vs, SH.photo.fs, 'photo'), print: G.program(gl, SH.print.vs, SH.print.fs, 'print'), spear: G.program(gl, SH.spear.vs, SH.spear.fs, 'spear'),
+    names: G.program(gl, SH.ribbon.vs, SH.ribbon.names, 'names'), trace: G.program(gl, SH.ribbon.vs, SH.ribbon.trace, 'trace'), wake: G.program(gl, SH.ribbon.vs, SH.ribbon.wake, 'wake'),
+    spark: G.program(gl, SH.spark.vs, SH.spark.fs, 'spark'), flare: G.program(gl, SH.flare.vs, SH.flare.fs, 'flare'), glass: G.program(gl, SH.glass.vs, SH.glass.fs, 'glass'),
+    down: G.program(gl, SH.down.vs, SH.down.fs, 'down'), up: G.program(gl, SH.up.vs, SH.up.fs, 'up'), final: G.program(gl, SH.final.vs, SH.final.fs, 'final'),
+  };
+  const empty = gl.createVertexArray();
+  const black = G.texture(gl, null);
+  const tex = {};          // name → texture
+  const part = {};         // ext / hall geometry
+  const photos = { proposal: { c: [0, 26.99, 2.98], h: [1.24, 1.498] } };   // name → { p, d, c: centre, h: half size }
+  const I = M.id();
+
+  // ── loading ──
+  let done = 0, total = 0;
+  const track = (w, p) => { total += w; return p.then((v) => { done += w; onProgress(done / total); return v; }); };
+  const unzip = unpacker();
+  const bin = async (name) => unzip.run(await get(file(name + ('DecompressionStream' in self ? '.bin.gz' : '.bin')), 'arrayBuffer'));
+  const surface = async (n, w, normal = true) => {
+    const [c, b] = await Promise.all([track(w, bitmap(n + '_c')), normal ? track(w, bitmap(n + '_n')) : null]);
+    tex[n + '_c'] = G.texture(gl, c, { srgb: true, repeat: true, mips: true });
+    tex[n + '_n'] = b ? G.texture(gl, b, { repeat: true, mips: true }) : black;
+  };
+  const lightmap = async (n, w) => { tex[n] = G.texture(gl, await track(w, bitmap(n))); };
+  const loadPhoto = async (n) => {
+    const [p, d] = await Promise.all([bitmap(n), bitmap(n + '_d')]);
+    await nextFrame();
+    photos[n].p = G.texture(gl, p, { mips: true });
+    photos[n].d = G.texture(gl, d);
+  };
+
+  // `pause` lets a frame or two through between the big uploads, for when they're already out walking
+  async function upload(d, pause = () => {}) {
+    const { head } = d;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    G.buffer(gl, d.verts);
+    [[4, gl.UNSIGNED_SHORT, false, 0], [4, gl.BYTE, true, 8], [2, gl.SHORT, false, 12], [2, gl.UNSIGNED_SHORT, true, 16], [4, gl.UNSIGNED_BYTE, true, 20], [4, gl.UNSIGNED_BYTE, true, 24], [4, gl.UNSIGNED_BYTE, true, 28]]
+      .forEach(([n, t, norm, off], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, t, norm, 32, off); });
+    gl.bindVertexArray(null);
+    await pause();
+    gl.bindVertexArray(vao);
+    G.buffer(gl, d.idx, gl.ELEMENT_ARRAY_BUFFER);
+    gl.bindVertexArray(null);
+    await pause();
+
+    // bulbs
+    const L = head.lights, f = new Float32Array(L.length * 8);
+    L.forEach(([x, y, z, k, s], i) => {
+      const [r, c] = BULB[k];
+      f.set([x, y, z, r * (k === 'lantern' ? s : k === 'fairy' ? 0.7 + 0.5 * s : 1), ...c, Math.random() * 0.98 + (k === 'flame' ? 1.01 : 0)], i * 8);
+    });
+    const bulbs = gl.createVertexArray();
+    gl.bindVertexArray(bulbs);
+    G.buffer(gl, f);
+    [[3, 0], [1, 12], [3, 16], [1, 28]].forEach(([n, off], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 32, off); gl.vertexAttribDivisor(i, 1); });
+    gl.bindVertexArray(null);
+
+    await pause();
+
+    // windows that aren't photos
+    const KIND = { curtain: 0, transom: 1, doorglass: 1, house: 2, door: 2, night: 3 };
+    const groups = {};
+    for (const p of head.panes) {
+      if (p.kind === 'photo') { photos[p.photo] = { c: p.c, h: [p.hw, p.hh] }; continue; }
+      (groups[p.group || 'main'] ||= []).push(p);
+    }
+    const pv = [], ranges = {};
+    for (const g in groups) {
+      const start = pv.length / 9;
+      for (const p of groups[g]) {
+        const [x, y, z] = p.c, ax = p.n === 0 ? [0, 1] : [1, 0], kv = [KIND[p.kind], p.seed, p.lit ? 1 : 0, p.hw / p.hh];
+        for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) pv.push(x + ax[0] * (a * 2 - 1) * p.hw, y + ax[1] * (a * 2 - 1) * p.hw, z + (b * 2 - 1) * p.hh, a, b, ...kv);
+      }
+      ranges[g] = [start, pv.length / 9 - start];
+    }
+    const panes = gl.createVertexArray();
+    gl.bindVertexArray(panes);
+    G.buffer(gl, new Float32Array(pv));
+    [[3, 0], [2, 12], [4, 20]].forEach(([n, off], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 36, off); });
+    gl.bindVertexArray(null);
+    return { head, vao, bulbs, nb: L.length, panes, ranges };
+  }
+
+  function wineGlasses(at) {
+    const prof = [[0.0, 0], [0.034, 0.001], [0.033, 0.004], [0.006, 0.010], [0.0042, 0.03], [0.0042, 0.085], [0.012, 0.095], [0.034, 0.115], [0.041, 0.145], [0.038, 0.180], [0.033, 0.205]];
+    const S = 12, v = [], ix = [];
+    prof.forEach(([r, h], i) => {
+      const a = prof[Math.max(0, i - 1)], b = prof[Math.min(prof.length - 1, i + 1)], t = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let j = 0; j <= S; j++) { const q = (j / S) * Math.PI * 2, c = Math.cos(q), s = Math.sin(q), n = (b[1] - a[1]) / t; v.push(r * c, r * s, h, n * c, n * s, -(b[0] - a[0]) / t); }
+    });
+    for (let i = 0; i < prof.length - 1; i++) for (let j = 0; j < S; j++) { const k = i * (S + 1) + j; ix.push(k, k + 1, k + S + 2, k, k + S + 2, k + S + 1); }
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    G.buffer(gl, new Float32Array(v));
+    [0, 1].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12); });
+    G.buffer(gl, new Float32Array(at.flat()));
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 12, 0); gl.vertexAttribDivisor(2, 1);
+    G.buffer(gl, new Uint16Array(ix), gl.ELEMENT_ARRAY_BUFFER);
+    gl.bindVertexArray(null);
+    return { vao, n: ix.length, count: at.length };
+  }
+
+  async function hangPrints() {
+    const im = await bitmap('prints'), v = [];
+    PRINTS.forEach(([side, y], i) => {
+      const x = side * 4.983, u = i % 4 / 4, t = Math.floor(i / 4) / 3;                // left to right runs up the hall on one wall and back down on the other
+      for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) v.push(x, y - side * (a * 2 - 1) * 0.24, 2.35 + (b * 2 - 1) * 0.34, u + a / 4, t + (1 - b) / 3);
+    });
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    G.buffer(gl, new Float32Array(v));
+    [[3, 0], [2, 12]].forEach(([n, off], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 20, off); });
+    gl.bindVertexArray(null);
+    part.hall.prints = { vao, n: v.length / 5, tex: G.texture(gl, im, { mips: true }) };
+  }
+
+  let spearMesh;
+  async function loadSpear() {
+    const b = await track(60, get(file('spear.bin'), 'arrayBuffer'));
+    const [nv, ni] = new Uint32Array(b, 0, 2);
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    G.buffer(gl, new Float32Array(b, 8, nv * 3));
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    G.buffer(gl, new Int8Array(b, 8 + nv * 12, nv * 4));
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, 0, 0);
+    G.buffer(gl, new Uint16Array(b, 8 + nv * 16, ni), gl.ELEMENT_ARRAY_BUFFER);
+    gl.bindVertexArray(null);
+    spearMesh = { vao, n: ni };
+  }
+
+  // ── ribbons ──
+  function ribbon(max, usage) {
+    const vao = gl.createVertexArray(), buf = gl.createBuffer(), ib = [];
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, max * 2 * 36, usage);
+    [[3, 0], [3, 12], [3, 24]].forEach(([n, off], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 36, off); });
+    gl.bindVertexArray(null);
+    return {
+      vao, count: 0,
+      // strokes: [{ pts: [[x,y,z]…], s: [distance…] }]
+      fill(strokes, round) {
+        const f = [], ix = [];
+        for (const { pts, s } of strokes) {
+          const o = f.length / 9, end = pts.length - 1;
+          let k = o;
+          const pair = (p, t, at, cap) => { f.push(...p, ...t, -1, at, cap, ...p, ...t, 1, at, cap); if (k > o) ix.push(k - 2, k - 1, k, k, k - 1, k + 1); k += 2; };
+          pts.forEach((p, i) => {
+            const t = V.norm(V.sub(pts[Math.min(i + 1, end)], pts[Math.max(i - 1, 0)]));
+            if (round && !i) pair(p, t, s[0], -1);
+            pair(p, t, s[i], 0);
+            if (round && i === end) pair(p, t, s[i], 1);
+          });
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(f));
+        gl.bindVertexArray(vao);
+        if (!this.ib) this.ib = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ib);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), usage);
+        gl.bindVertexArray(null);
+        this.count = ix.length;
+      },
+    };
+  }
+  const wakes = [];                 // one ribbon for each light trail in the air
+  let names = null, outline = null; // their names, and the light that runs round a window
+
+  // round a window in two strokes, from the lower left corner to the upper right (sizes from tools/exterior.py)
+  function drawOutline() {
+    const X = 0.90, R = 1.4227, zc = 1.897, t = Math.asin(X / R), spring = zc + R * Math.cos(t);
+    const soften = (p) => p.flatMap((a, i) => (i ? [V.mix(p[i - 1], a, 0.25), V.mix(p[i - 1], a, 0.75)] : [a])).concat([p.at(-1)]);
+    const stroke = (corners) => {
+      let p = corners, at = 0;
+      for (let i = 0; i < 3; i++) p = soften(p);
+      const s = p.map((a, i) => (at += i ? V.len(V.sub(a, p[i - 1])) : 0));
+      return { pts: p, s: s.map((d) => (d / at) * 4.15) };                                  // both get there together
+    };
+    const strokes = [
+      stroke([[-X, -0.10, 0.80], [-X, -0.04, 0.95], [-X, -0.035, 2.0], ...Array.from({ length: 11 }, (_, i) => { const a = (i / 5 - 1) * t; return [R * Math.sin(a), -0.035, zc + R * Math.cos(a)]; })]),
+      stroke([[-X, -0.10, 0.785], [0, -0.10, 0.785], [X, -0.10, 0.785], [X, -0.04, 0.95], [X, -0.035, 2.0], [X, -0.035, spring]]),
+    ];
+    const r = ribbon(strokes.reduce((a, s) => a + s.pts.length + 2, 0), gl.STATIC_DRAW);
+    r.fill(strokes, true);
+    r.strokes = strokes;
+    return r;
+  }
+
+  // ── sparks ──
+  const MAXS = 900, sp = [], sf = new Float32Array(MAXS * 11);
+  const sparkBuf = gl.createBuffer(), sparkVao = gl.createVertexArray();
+  gl.bindVertexArray(sparkVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, sparkBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, sf.byteLength, gl.DYNAMIC_DRAW);
+  [[4, 0], [3, 16], [4, 28]].forEach(([n, off], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, off); gl.vertexAttribDivisor(i, 1); });
+  gl.bindVertexArray(null);
+  const emit = (p, v, { life = 1, size = 0.012, col = [6, 3.2, 1.1], drag = 1.2, grav = 4.5, floor = -9, twinkle = 0, streak = 0.022 } = {}) => {
+    if (sp.length >= MAXS) sp.shift();
+    sp.push({ p: [...p], v: [...v], t: 0, life, size, col, drag, grav, floor, twinkle, streak });
+  };
+  function stepSparks(dt) {
+    let n = 0;
+    for (const s of sp) {
+      if ((s.t += dt) > s.life) continue;
+      const { p, v } = s, k = Math.exp(-s.drag * dt);
+      v[0] *= k; v[1] *= k; v[2] = v[2] * k - s.grav * dt;
+      p[0] += v[0] * dt; p[1] += v[1] * dt; p[2] += v[2] * dt;
+      if (p[2] < s.floor) { p[2] = s.floor; v[2] *= -0.35; }
+      sp[n++] = s;
+    }
+    sp.length = n;
+  }
+  // everything that is rebuilt each frame goes up once, then the reflection and the picture both use it
+  function refill(S) {
+    S.wakes.forEach((w, i) => (wakes[i] ||= ribbon(80, gl.DYNAMIC_DRAW)).fill([w]));
+    if (!sp.length) return;
+    let o = 0;
+    for (const { p, v, t, life, size, col, twinkle, streak } of sp) {
+      const a = 1 - t / life, f = Math.min(1, t * 30) * a * a * (twinkle ? 0.30 + 1.5 * Math.max(0, Math.sin(t * twinkle + life * 40)) ** 3 : 1);
+      sf[o] = p[0]; sf[o + 1] = p[1]; sf[o + 2] = p[2]; sf[o + 3] = size;
+      sf[o + 4] = v[0] * streak; sf[o + 5] = v[1] * streak; sf[o + 6] = v[2] * streak;
+      sf[o + 7] = col[0] * f; sf[o + 8] = col[1] * f; sf[o + 9] = col[2] * f; sf[o + 10] = 1;
+      o += 11;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, sparkBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, sf, 0, o);
+  }
+
+  // ── targets ──
+  let W = 0, H = 0, rt = {};
+  let quality = 1, frame = 1;       // frame: share of the canvas height that is always visible
+  const samples = gl.smoothing;
+  function resize(force) {
+    const css = canvas.getBoundingClientRect();
+    frame = safe && css.height ? Math.min(1, safe() / css.height) : 1;
+    const dpr = Math.min(self.devicePixelRatio || 1, mobile ? 2 : 1.75) * quality;
+    let w = Math.max(2, Math.round(css.width * dpr)), h = Math.max(2, Math.round(css.height * dpr));
+    const cap = Math.sqrt((mobile ? 2.1e6 : 4.2e6) / (w * h));
+    if (cap < 1) { w = Math.round(w * cap); h = Math.round(h * cap); }
+    if (!force && w === W && h === H) return;
+    W = canvas.width = w; H = canvas.height = h;
+    Object.values(rt).flat().forEach((t) => t.free());
+    rt = { main: G.target(gl, W, H, { samples, depth: true }), refl: G.target(gl, W >> 1, H >> 1, { depth: true, mips: true }), chain: [], mid: G.target(gl, Math.max(2, W >> 3), Math.max(2, H >> 3)), soft: G.target(gl, Math.max(2, W >> 2), Math.max(2, H >> 2)) };
+    for (let i = 1; i <= 6; i++) rt.chain.push(G.target(gl, Math.max(2, W >> i), Math.max(2, H >> i)));
+  }
+
+  // ── drawing ──
+  const tri = () => { gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+  const doorM = { doorL: I, doorR: I };
+
+  function surfaces(which, S, C, mirror) {
+    const p = part[which];
+    if (!p || !p.on) return;
+    const hall = which === 'hall' ? 1 : 0, h = p.head;
+    gl.bindVertexArray(p.vao);
+    const lm = hall ? 'int' : 'ext';
+    const base = {
+      uVP: C.vp, uEye: C.eye, uClip: C.clip, uUv: h.uv, uMoon: hall ? S.moonIn : S.moon, uLamp: hall ? S.lampIn : S.lamp, uRange: [h.range.base, h.range.lamps],
+      uWave: [S.wave[0], S.wave[1], S.wave[2], hall], uFront: S.front, uFog: hall ? S.fogIn : S.fog, uSa: S.spear.a, uSb: S.spear.b, uSc: S.spear.light, uTime: S.time,
+      uNp: S.nameLight, uNc: [1, 0.6, 0.24],
+    };
+    let cur = null;
+    for (const d of h.draws) {
+      if (d.g === 'town' && !S.town && !MAT[d.m].wet) continue;
+      const m = MAT[d.m], wet = m.wet && !mirror;
+      if (mirror && m.wet) continue;                       // the ground never reflects itself
+      const pr = wet ? P.wet : P.solid;
+      if (cur !== pr) { pr.use(base); pr.set('tA', tex[lm + '_base']).set('tB', tex[lm + '_lamps']); cur = pr; if (wet) pr.set('tR', rt.refl.tex).set('tW', tex.asphalt_n).set('uRes', [W, H]); }
+      const b = h.boxes[d.g];
+      pr.set('uM', doorM[d.g] || I).set('uO', b.o).set('uS', b.s);
+      const has = m.tex !== 0;
+      pr.set('uTex', has ? 1 : 0).set('tC', has ? tex[d.m + '_c'] || black : black).set('tN', tex[d.m + '_n'] || black)
+        .set('uBump', mirror || !tex[d.m + '_n'] || tex[d.m + '_n'] === black ? 0 : m.bump).set('uRelief', (m.relief || 0) * (hall ? -1 : 1)).set('uGloss', m.gloss || 0);
+      if (wet) pr.set('uWet', m.wet * (hall ? 1 : S.wet)).set('uLod', m.lod).set('uPud', m.pud).set('uStreet', m.street || 0);
+      gl.drawElements(gl.TRIANGLES, d.n, gl.UNSIGNED_INT, d.i * 4);
+    }
+  }
+
+  function windows(S, C) {
+    for (const which of ['ext', 'hall']) {
+      const p = part[which];
+      if (!p || !p.on) continue;
+      gl.bindVertexArray(p.panes);
+      P.pane.use({ uVP: C.vp, uEye: C.eye, uClip: C.clip, uTime: S.time, uWave: [S.wave[0], S.wave[1], S.wave[2], which === 'hall' ? 1 : 0], uFront: S.front, uFog: which === 'hall' ? S.fogIn : S.fog, uInside: S.inside });
+      for (const g in p.ranges) { P.pane.set('uM', doorM[g] || I); gl.drawArrays(gl.TRIANGLES, ...p.ranges[g]); }
+    }
+    const pr = part.hall?.on && part.hall.prints;
+    if (pr) {
+      P.print.use({ uVP: C.vp, uEye: C.eye, uClip: C.clip, uExp: S.exposure, uSat: S.sat, uWave: [S.wave[0], S.wave[1], S.wave[2], 1], uFog: S.fogIn }).set('tP', pr.tex);
+      gl.bindVertexArray(pr.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, pr.n);
+    }
+    P.photo.use({ uVP: C.vp, uEye: C.eye, uClip: C.clip, uExp: S.exposure, uSat: S.sat, uTime: S.time });
+    gl.bindVertexArray(empty);
+    for (const n in photos) {
+      const f = photos[n], big = n === 'proposal', on = big ? S.picture : S.photo[n] || 0;
+      if (!part[big ? 'hall' : 'ext']?.on) continue;
+      P.photo.set('tP', f.p || black).set('tD', f.d || black).set('uC', big ? V.add(f.c, [0, -0.012, 0]) : f.c).set('uH', f.h).set('uOn', f.p ? on : 0)
+        .set('uFrom', big ? [0, f.c[2] - f.h[1] - 0.2, 3.4] : [f.c[0] - 0.62, f.c[2] - f.h[1], 2.45])
+        .set('uAmp', big ? 0.30 : 0.42).set('uShade', big ? 0.15 : 0.75).set('uFog', big ? S.fogIn : S.fog);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  }
+
+  function drawSpear(S, C) {
+    if (!spearMesh || S.spear.show <= 0) return;
+    P.spear.use({ uVP: C.vp, uM: S.spear.m, uK: S.spear.len, uEye: C.eye, uGlow: S.spear.glow, uAmb: S.spear.amb, uTime: S.time, uClip: C.clip, uRise: S.spear.rise, uBand: S.spear.band });
+    gl.bindVertexArray(spearMesh.vao);
+    gl.drawElements(gl.TRIANGLES, spearMesh.n, gl.UNSIGNED_SHORT, 0);
+  }
+
+  function lights(S, C, mirror) {
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+    P.glow.use({ uVP: C.vp, uRes: mirror ? [W >> 1, H >> 1] : [W, H], uPx: ((mirror ? H >> 1 : H) / 2) * C.proj[5], uTime: S.time, uClip: C.clip, uFront: S.front, uFar: S.town ? -99 : -12 });
+    for (const which of ['ext', 'hall']) {
+      const p = part[which];
+      if (!p || !p.on) continue;
+      gl.bindVertexArray(p.bulbs);
+      P.glow.set('uWave', [S.wave[0], S.wave[1], S.wave[2], which === 'hall' ? 1 : 0]).set('uGain', which === 'hall' ? S.bulbsIn : S.bulbs);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, p.nb);
+    }
+    if (part.hall?.on && part.hall.glass && !mirror) {
+      const g = part.hall.glass;
+      P.glass.use({ uVP: C.vp, uEye: C.eye, uClip: C.clip, uWave: [S.wave[0], S.wave[1], S.wave[2], 1] });
+      gl.bindVertexArray(g.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0, g.count);
+    }
+    S.wakes.forEach((w, i) => {
+      P.wake.use({ uVP: C.vp, uM: I, uEye: C.eye, uClip: C.clip, uW: w.width, uTaper: 0.85, uCol: [1.6, 0.72, 0.20], uGain: w.gain, uTime: S.time, uCore: w.core ?? 0.5, uSeed: w.seed || 0 });
+      gl.bindVertexArray(wakes[i].vao);
+      gl.drawElements(gl.TRIANGLES, wakes[i].count, gl.UNSIGNED_SHORT, 0);
+    });
+    if (names && S.names > 0 && part.hall?.on) {
+      gl.blendEquation(gl.MAX);
+      P.names.use({ uVP: C.vp, uM: S.namesM, uEye: C.eye, uClip: C.clip, uW: S.nameWidth, uTaper: 0, uHead: S.names, uTime: S.time, uCol: [1.55, 0.74, 0.22], uGain: S.nameGain });
+      gl.bindVertexArray(names.vao);
+      gl.drawElements(gl.TRIANGLES, names.count, gl.UNSIGNED_SHORT, 0);
+      gl.blendEquation(gl.FUNC_ADD);
+    }
+    for (const f of S.frames) {
+      P.trace.use({ uVP: C.vp, uM: M.basis([1, 0, 0], [0, 1, 0], [0, 0, 1], [f.x, 0, 0]), uEye: C.eye, uClip: C.clip, uW: 0.075, uTaper: 0, uHead: f.head, uTime: S.time, uCol: [1.55, 0.74, 0.22], uGain: f.gain, uStay: f.stay });
+      gl.bindVertexArray(outline.vao);
+      gl.drawElements(gl.TRIANGLES, outline.count, gl.UNSIGNED_SHORT, 0);
+    }
+    gl.bindVertexArray(empty);
+    for (const f of S.flares) {
+      const to = V.sub(C.eye, f.p), d = V.len(to), near = Math.min(0.3, d * 0.2) / d;            // a little towards the lens, clear of the spear itself
+      P.flare.use({ uVP: C.vp, uP: V.mad(f.p, to, near), uR: V.mul(C.view.r, f.r), uU: V.mul(C.view.u, f.r), uTurn: [Math.cos(f.turn), Math.sin(f.turn)], uGain: f.gain, uRay: f.ray, uRing: f.ring || 0 });
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    if (sp.length) {
+      P.spark.use({ uVP: C.vp, uRes: [W, H] });
+      gl.bindVertexArray(sparkVao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sp.length);
+    }
+    gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+
+  function skyDome(S, C, flip) {
+    const v = C.view, z = (a) => (flip ? [a[0], a[1], -a[2]] : a);
+    P.sky.use({ uR: z(v.r), uU: z(v.u), uF: z(v.f), uTan: [1 / C.proj[0], 1 / C.proj[5]], uTime: S.time, uGlow: S.cityGlow, uMoonDir: S.moonDir, uArchDir: S.archDir, uArch: S.arch, uOff: C.off });
+    gl.depthFunc(gl.LEQUAL);
+    tri();
+    gl.depthFunc(gl.LESS);
+  }
+
+  function pass(S, C, mirror) {
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.disable(gl.BLEND);
+    surfaces('hall', S, C, mirror);
+    surfaces('ext', S, C, mirror);
+    windows(S, C);
+    drawSpear(S, C);
+    if (S.sky) skyDome(S, C, mirror);
+    lights(S, C, mirror);
+  }
+
+  function draw(S, hidden) {
+    if (gl.isContextLost()) return;
+    const c = S.cam;
+    // The canvas runs on under the browser's toolbar; the shot is framed for the part that always shows.
+    // `shift` slides the picture on the film, like a view camera, so walls stay upright.
+    const proj = M.persp(c.fov, W / (H * frame), 0.08, 420), off = 1 - frame + frame * (c.shift || 0);
+    proj[5] *= frame; proj[9] = -off;
+    const view = M.view(c.eye, c.look, c.roll || 0);
+    const vp = M.mul(proj, view);
+    for (const g in HINGE) {
+      const a = (g === 'doorL' ? 1 : -1) * S.door, [hx, hy] = HINGE[g], co = Math.cos(a), si = Math.sin(a);
+      doorM[g] = new Float32Array([co, si, 0, 0, -si, co, 0, 0, 0, 0, 1, 0, hx - co * hx + si * hy, hy - si * hx - co * hy, 0, 1]);
+    }
+    if (part.ext) part.ext.on = S.showExt;
+    if (part.hall) part.hall.on = S.showHall;
+    refill(S);
+
+    if (S.mirror != null) {
+      rt.refl.bind();
+      const mv = M.mirrorZ(S.mirror);
+      pass(S, { vp: M.mul(vp, mv), proj, view, off, eye: [c.eye[0], c.eye[1], 2 * S.mirror - c.eye[2]], clip: S.mirror + 0.015 }, true);
+      rt.refl.resolve();
+    }
+    rt.main.bind();
+    pass(S, { vp, proj, view, off, eye: c.eye, clip: -99 }, false);
+    rt.main.resolve();
+
+    if (hidden) return;
+
+    // bloom + soft copy
+    gl.disable(gl.DEPTH_TEST);
+    let src = rt.main;
+    rt.chain.forEach((t, i) => { t.bind(); P.down.use({ tS: src.tex, uT: [0.75 / src.w, 0.75 / src.h], uFirst: i ? 0 : 1 }); tri(); src = t; });
+    if (S.blur > 0.001) for (const [to, from] of [[rt.mid, rt.chain[3]], [rt.soft, rt.mid]]) { to.bind(); P.up.use({ tS: from.tex, uT: [1 / from.w, 1 / from.h], uA: 1 }); tri(); }
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    for (let i = rt.chain.length - 1; i > 0; i--) { const s = rt.chain[i], t = rt.chain[i - 1]; t.bind(); P.up.use({ tS: s.tex, uT: [1 / s.w, 1 / s.h], uA: 0.92 }); tri(); }
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    P.final.use({
+      tS: rt.main.tex, tB: rt.chain[0].tex, tF: rt.soft.tex, uRes: [W, H], uVan: [0.5, 0.5 + off / 2], uExp: S.exposure, uBloom: S.bloom, uBlur: S.blur, uSpeed: S.speed,
+      uTime: S.time, uVig: S.vignette, uFade: S.fade, uSat: S.sat, uPan: S.pan,
+    });
+    tri();
+  }
+
+  // ── go ──
+  const lost = new Promise((r) => canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); r(); }, { once: true }));
+  const extBin = track(1100, bin('ext'));
+  const first = Promise.all([
+    extBin.then(upload).then((p) => { part.ext = p; }),
+    lightmap('ext_lamps', 190), lightmap('ext_base', 70),
+    surface('brick', 260), surface('rowlock', 70), surface('pavers', 260), surface('asphalt', 160), surface('sign', 30, false),
+    loadSpear(),
+  ]);
+  const namesData = get(file('names.json'), 'json');
+  const ready = (async () => {
+    await first;
+    await Promise.all(PHOTOS.slice(0, 2).map(loadPhoto));
+    Object.values(P).forEach((p) => p.ready());
+    outline = drawOutline();
+    resize();
+  })();
+  // everything past the doors comes in quietly while they're out on the street
+  const hallReady = (async () => {
+    await ready;
+    for (const n of PHOTOS.slice(2)) await loadPhoto(n);
+    const d = await bin('int');
+    await nextFrame();
+    const hall = await upload(d, nextFrame);
+    hall.glass = wineGlasses(d.head.glasses);
+    part.hall = hall;
+    for (const f of [() => lightmap('int_lamps', 0), () => lightmap('int_base', 0), () => surface('timber', 0), () => surface('floor', 0), () => surface('ceil', 0), () => loadPhoto('proposal'), hangPrints]) { await f(); await nextFrame(); }
+    unzip.stop();
+  })();
+  hallReady.catch(() => {});             // whoever is waiting on it hears about it; nobody else needs to
+
+  return {
+    gl, ready, hallReady, lost, photos, draw, resize, emit, stepSparks, namesData,
+    // the spot `d` metres in front of the lens, under a point on the canvas (0…1 across, 0…1 down)
+    point(x, y, c, d) {
+      const v = M.view(c.eye, c.look, c.roll || 0), t = Math.tan(c.fov / 2), off = 1 - frame + frame * (c.shift || 0);
+      return V.mad(V.mad(V.mad(c.eye, v.f, d), v.r, (x * 2 - 1) * t * d * W / (H * frame)), v.u, (1 - y * 2 - off) * t * d / frame);
+    },
+    // the two spots `d` metres round the window at `x`
+    rim: (x, d) => outline.strokes.map(({ pts, s }) => { let i = 1; while (i < s.length - 1 && s[i] < d) i++; return V.add(V.mix(pts[i - 1], pts[i], G.clamp((d - s[i - 1]) / (s[i] - s[i - 1]))), [x, 0, 0]); }),
+    // draw without showing it, so the first real frame of a new place doesn't hitch
+    warm(S) { draw(S, true); },
+    setNames(strokes) { const n = strokes.reduce((a, s) => a + s.pts.length + 2, 0); names = ribbon(n, gl.STATIC_DRAW); names.fill(strokes, true); },
+    get aspect() { return W / (H * frame); },
+    get frame() { return frame; },
+    get size() { return [W, H]; },
+    get quality() { return quality; },
+    set quality(q) { quality = q; resize(); },
+  };
+}
+return { PHOTOS, createWorld };
+})();
+
+// ── src/journey.js ──
+const _journey = (() => {
+// The choreography. One take, in two halves:
+//   outside(s)      down the street, past the windows, back to face the doors
+//   inside(u, q)    through the doors and up the room; q then follows the page scroll
+// Both are pure functions of their clock, so the shot can be paused, scrubbed or rewound.
+const { V, M, clamp, mix, seg, smooth, ease, curve } = _gl;
+const { PHOTOS } = _world;
+
+const WIN_X = [-20.2, -16.9, -13.6, -10.3, -7.0, -3.7];
+const BEAT = 1.05, PACE = 3.3 / BEAT;               // from one window to the next: seconds, metres a second
+const WIN_S = WIN_X.map((_, i) => 4.6 + i * BEAT);
+const PASS = WIN_S[5];
+const LOCK = PASS + 2.2;                     // slams home above the sign
+const OUT_END = LOCK + 1;
+const LOOSE = LOCK - 0.95;                          // where it stops climbing and starts to whirl
+const CATCH = 0.44;                          // how long a picture takes to light up
+const STIR = 0.55;                                  // seconds after the password that the light in it reaches the tip
+const WAKE = 0.95;                           // that it tears itself off the wall
+const DOORS = 1.85;                          // that the doors swing open
+const SILL = 2.28;                           // and that it goes through them
+const WRITE = [4.3, 7];                       // seconds spent writing their names
+const FREE = 6.2;                            // the page can scroll
+const IN_END = 8.3;
+const SIGN = [0, -0.25, 8.42], HUNG = 4.35;         // on its brackets, and how long it is there
+const HOVER = [0, -2.8, 8.7];                       // where it draws back for the blow
+const START_X = -66, LANE = -8.4;
+const SPEAR = 3.2;
+const FRAME = 4.2;                                  // how far light runs to get round a window
+const WALL = 27;                                    // end of the hall
+
+// quaternion helpers (x, y, z, w) just for the spear
+const Q = {
+  fromBasis(x, y, z) {
+    const t = x[0] + y[1] + z[2];
+    let q;
+    if (t > 0) { const s = Math.sqrt(t + 1) * 2; q = [(y[2] - z[1]) / s, (z[0] - x[2]) / s, (x[1] - y[0]) / s, s / 4]; }
+    else if (x[0] > y[1] && x[0] > z[2]) { const s = Math.sqrt(1 + x[0] - y[1] - z[2]) * 2; q = [s / 4, (y[0] + x[1]) / s, (z[0] + x[2]) / s, (y[2] - z[1]) / s]; }
+    else if (y[1] > z[2]) { const s = Math.sqrt(1 + y[1] - x[0] - z[2]) * 2; q = [(y[0] + x[1]) / s, s / 4, (z[1] + y[2]) / s, (z[0] - x[2]) / s]; }
+    else { const s = Math.sqrt(1 + z[2] - x[0] - y[1]) * 2; q = [(z[0] + x[2]) / s, (z[1] + y[2]) / s, s / 4, (x[1] - y[0]) / s]; }
+    return q;
+  },
+  slerp(a, b, t) {
+    let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    if (d < 0) { b = b.map((v) => -v); d = -d; }
+    if (d > 0.9995) { const r = a.map((v, i) => mix(v, b[i], t)), l = Math.hypot(...r); return r.map((v) => v / l); }
+    const o = Math.acos(d), s = Math.sin(o), p = Math.sin((1 - t) * o) / s, q = Math.sin(t * o) / s;
+    return a.map((v, i) => v * p + b[i] * q);
+  },
+  // `q`, then swung by `a` in the plane of the wall (up at the tip end when it points left)
+  swing([x, y, z, w], a) { const s = Math.sin(a / 2), c = Math.cos(a / 2); return [c * x + s * z, c * y + s * w, c * z - s * x, c * w - s * y]; },
+  axes([x, y, z, w]) {
+    return [[1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)], [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)]];
+  },
+};
+// orientation from where the tip points and which way the wings lie
+const aim = (dir, wing) => { const x = V.mul(V.norm(dir), -1), y = V.norm(V.mad(wing, x, -V.dot(wing, x))); return Q.fromBasis(x, y, V.cross(x, y)); };
+const LEFT = aim([-1, 0, 0], [0, 0, 1]);        // as on the logo
+
+// A smooth line through the air. The spear rides it like a train, tip and tail both on the line,
+// and its wings keep their bearing round the bends. `from` is the point where they stand upright.
+function route(points, from) {
+  const P = [], mark = [], at = (i) => points[Math.max(0, Math.min(points.length - 1, i))];
+  for (let i = 0; i < points.length - 1; i++) {                    // centripetal Catmull–Rom
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)], gap = (p, q) => Math.sqrt(V.len(V.sub(q, p))) || 1e-3;
+    const t1 = gap(a, b), t2 = t1 + gap(b, c), t3 = t2 + gap(c, d), on = (p, q, u, v, t) => V.mix(p, q, (t - u) / (v - u));
+    mark.push(P.length);
+    for (let j = 0; j < 20; j++) {
+      const t = mix(t1, t2, j / 20), m = on(b, c, t1, t2, t);
+      P.push(on(on(on(a, b, 0, t1, t), m, 0, t2, t), on(m, on(c, d, t2, t3, t), t1, t3, t), t1, t2, t));
+    }
+  }
+  mark.push(P.length); P.push(at(points.length - 1));
+  const n = P.length, T = P.map((_, i) => V.norm(V.sub(P[Math.min(i + 1, n - 1)], P[Math.max(i - 1, 0)]))), D = [0], W = [];
+  for (let i = 1; i < n; i++) D.push(D[i - 1] + V.len(V.sub(P[i], P[i - 1])));
+  const carry = (w, d) => V.norm(V.mad(w, d, -V.dot(w, d))), k = mark[from];
+  W[k] = carry([0, 0, 1], T[k]);
+  for (let i = k + 1; i < n; i++) W[i] = carry(W[i - 1], T[i]);
+  for (let i = k - 1; i >= 0; i--) W[i] = carry(W[i + 1], T[i]);
+  const len = D[n - 1];
+  const find = (x) => { let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (D[m] <= x) a = m; else b = m; } return [a, clamp((x - D[a]) / (D[b] - D[a]))]; };
+  const line = (x) => { if (x < 0) return V.mad(P[0], T[0], x); if (x > len) return V.mad(P[n - 1], T[n - 1], x - len); const [i, f] = find(x); return V.mix(P[i], P[i + 1], f); };
+  const wing = (x) => { const [i, f] = find(clamp(x, 0, len)); return V.mix(W[i], W[i + 1], f); };
+  const way = {
+    len, line, wing, mark: mark.map((i) => D[i]),
+    // where the spear is with its middle `x` along the line; `size` is its length there
+    ride(x, roll = 0, size = way.size(x)) {
+      const tip = line(x + size / 2), tail = line(x - size / 2), d = V.norm(V.sub(tip, tail)), w = carry(wing(x), d);
+      return { c: V.mix(tip, tail, 0.5), q: aim(d, V.add(V.mul(w, Math.cos(roll)), V.mul(V.cross(d, w), Math.sin(roll)))), len: size };
+    },
+    // It cuts the corners, so an even speed along the line isn't an even speed for the spear. These two
+    // turn a place on the line into the distance the spear itself has flown, and back.
+    fit(size) {
+      const N = 400, step = len / N;
+      way.size = size;
+      G = [0];
+      for (let i = 1, was = way.ride(0).c; i <= N; i++) { const c = way.ride(i * step).c; G.push(G[i - 1] + V.len(V.sub(c, was))); was = c; }
+      way.flown = (x) => { const k = clamp(x / step, 0, N - 1e-6), i = Math.floor(k); return mix(G[i], G[i + 1], k - i); };
+      way.place = (g) => { let a = 0, b = N; while (b - a > 1) { const m = (a + b) >> 1; if (G[m] <= g) a = m; else b = m; } return (a + clamp((g - G[a]) / (G[b] - G[a] || 1))) * step; };
+      return way;
+    },
+    // how far it has to roll at `x` to lie flat to the street
+    flat(x) { const d = T[find(x)[0]], w = wing(x), to = V.cross([0, 1, 0], d); return Math.atan2(V.dot(V.cross(d, w), to), V.dot(w, to)); },
+  };
+  let G;
+  return way;
+}
+
+function createJourney(world) {
+  let A = null;                     // everything that depends on the shape of the screen
+  let raw = null, pen = null;
+
+  const S = {
+    cam: { eye: [0, 0, 0], look: [0, 1, 0], roll: 0, fov: 1, shift: 0 }, spear: { show: 1, glow: 0, amb: 1, rise: -9, band: 0, len: SPEAR, m: M.id(), a: [0, 0, 0], b: [1, 0, 0], light: [0, 0, 0] },
+    wave: [-200, 0, -10], front: -200, door: 0, photo: {}, picture: 0, names: 0, namesM: M.id(), nameWidth: 0.05, nameGain: 1, nameLight: [0, 0, 0, 0],
+    moon: [1.7, 1.8, 2.1], lamp: [1.12, 1.0, 0.92], moonIn: [0.9, 0.95, 1.1], lampIn: [1.55, 1.38, 1.22], bulbs: 1, bulbsIn: 1,
+    fog: [0.0068, 0.0078, 0.0125, 0.0105], fogIn: [0.010, 0.007, 0.005, 0.010], wet: 1, cityGlow: 0.6,
+    moonDir: [0, 1, 0], archDir: [1, 0, 0], arch: 0, mirror: 0, exposure: 1.5, bloom: 0.034, blur: 0, speed: 0, pan: [0, 0],
+    vignette: 0.55, fade: 1, sat: 1.10, inside: 0, sky: true, town: true, showExt: true, showHall: false, wakes: [], flares: [], frames: [], time: 0,
+  };
+
+  // How far to slide the picture so `z0` (at a plane `h` metres tall in view) sits `f` of the way up the screen.
+  const shiftFor = (z0, f, h, eyeZ) => -(z0 - f * h + h / 2 - eyeZ) / (h / 2);
+
+  function layout(asp) {
+    const tall = clamp((1.05 - asp) / 0.55);                    // 0 desktop … 1 phone
+    const vf = mix(46, 66, tall) * Math.PI / 180, tv = Math.tan(vf / 2), th = tv * asp;
+
+    // past the windows: one picture fills a phone, two or three fit a desktop; closer in than the street lamps
+    const track = 3.2, runW = Math.max(2.3, mix(3.6, 4.05, tall) * asp), run = runW / 2 / asp / track, trackFov = 2 * Math.atan(run) / vf - 1;
+    const ph = Math.max(7.4 / asp, mix(15.2, 17.4, tall)), poster = ph / 2 / tv, pz = 1.6;
+    const low = mix(0.315, 0.215, tall), pshift = shiftFor(0.14, low, ph, pz);
+    const moon = [mix(0.66, 0.70, tall) * th, 1, (0.14 + ph * (1 - low - mix(0.15, 0.056, tall)) - pz) / poster];     // out of the way of the words
+    const hh = Math.max(7.25, 3.5 / asp), hero = hh / 2 / tv, hz = 1.62;
+    const hshift = shiftFor(0.19, mix(0.275, 0.262, tall), hh, hz);
+    const last = { y: -14, z: 6.2 };
+    last.shift = shiftFor(9.95, mix(0.42, 0.37, tall), 2 * 14 * tv, last.z);
+    const introW = mix(0.40, 0.74, tall), introD = SPEAR / 2 / th / introW;      // side-on spear, same width as the loading mark
+    A = { asp, tall, vf, tv, th, track, trackFov, runW, poster, pz, pshift, hero, hz, hshift, last, introD, introW, moon, heroY: WALL - hero };
+
+    // ── camera, outside ──
+    const wx = WIN_S.map((t, i) => [t, WIN_X[i], PACE * 0.14]), w0 = WIN_S[0], w5 = PASS;      // lingers on each picture; the spear doesn't
+    A.ox = curve([[0, START_X, 0], [0.85, START_X + 0.4, 0.6], [1.5, -60.5], [2.4, -45.5], [3.3, -30], [w0 - 0.8, -23.3], ...wx, [w5 + 0.55, -2.0], [w5 + 1.05, mix(-0.75, -0.1, tall)], [LOCK - 0.45, 0, 0]]);
+    A.oy = curve([[0, LANE, 0], [2.3, LANE, 0], [3.5, -6.6], [w0 - 0.3, -track, 0], [w5 + 0.15, -track, 0], [w5 + 1.1, mix(-track, -poster, 0.60)], [LOCK - 0.3, -poster + 0.25], [LOCK + 0.6, -poster, 0]]);
+    A.oz = curve([[0, 1.5, 0], [0.9, 1.42], [1.7, 0.95, 0], [2.9, 1.25], [w0 - 0.4, 1.75, 0], [w5 + 0.15, 1.75, 0], [LOCK - 0.7, 2.2, 0], [LOCK + 0.5, pz, 0]]);
+    const turn = (wide, narrow) => mix(wide, narrow, tall);                                  // a phone sees less to the side, so it turns with the spear sooner
+    A.oyaw = curve([[0, 0, 0], [1.8, 0, 0], [2.2, turn(0.01, 0.11)], [2.6, turn(0.04, 0.24)], [3.0, turn(0.17, 0.43)], [3.4, turn(0.44, 0.74)], [3.8, turn(0.98, 1.19)], [4.2, 1.50], [w0, Math.PI / 2, 0], [OUT_END, Math.PI / 2, 0]]);
+    A.opit = curve([[0, 0, 0], [1.0, 0.03], [2.4, mix(0.05, 0.13, tall), 0], [4.2, 0, 0], [OUT_END, 0, 0]]);
+    A.oroll = curve([[0, 0, 0], [2.7, 0, 0], [3.5, -0.085, 0], [4.4, 0, 0], [w5 + 0.3, 0, 0], [w5 + 1.05, 0.03, 0], [LOCK - 0.05, 0, 0]]);
+    A.ofov = curve([[0, 0, 0], [0.9, 0], [1.9, 0.22, 0], [3.0, 0.17], [w0 - 0.3, trackFov, 0], [w5 + 0.15, trackFov, 0], [LOCK - 0.6, 0, 0]]);
+    // looks up with the spear so the whole whirl is in the picture, and drops back with it as it lands
+    const up = pshift - Math.max(0, (HOVER[2] + HUNG / 2 + 0.2 - pz) / (poster + HOVER[1]) / tv + pshift - 0.94);
+    A.oshift = curve([[0, 0, 0], [w5 + 0.15, 0, 0], [LOOSE, up], [LOCK - 0.16, up, 0], [LOCK + 0.22, pshift, 0]]);
+
+    // ── camera, inside ──
+    A.iy = curve([[0, -poster, 0], [1.4, -poster + 0.2, 0.9], [1.95, -poster + 2.4], [2.4, mix(-poster, 0, 0.60)], [2.8, -0.8], [3.4, 7.4], [4.3, 14.2], [5.5, A.heroY - 1.8], [7.3, A.heroY, 0]]);
+    A.iz = curve([[0, pz, 0], [1.7, pz], [2.65, 1.62, 0], [3.45, 1.80, 0], [5.2, hz, 0], [8.0, hz, 0]]);
+    A.ishift = curve([[0, pshift, 0], [0.85, pshift - mix(0.36, 0.08, tall), 0], [2.4, -0.02], [3.15, 0, 0], [5.4, hshift * 0.8], [7.3, hshift, 0]]);
+    A.ifov = curve([[0, 0, 0], [0.85, mix(-0.28, -0.15, tall), 0], [2.45, 0.16, 0], [3.35, 0.13], [4.8, 0, 0], [8.0, 0, 0]]);
+
+    // ── their names: one line of light under the picture ──
+    const nd = hero - 1.2;
+    A.name = { w: Math.min(2 * nd * th * 0.88, 3.7), y: WALL - 1.2, d: nd };
+    const onScreen = (z) => hz + (z - hz) * nd / hero;            // height out here that lines up with `z` on the wall
+    A.line = onScreen(0.93);                                    // just above the candles
+    A.hang = [0, A.name.y, onScreen(4.99)];                     // just above the frame
+    A.hangLen = Math.min(3.0, 1.8 * nd * th);
+    layRoutes(track * run * asp * (1 - 0.75 / track));
+    if (raw) writeNames();
+  }
+
+  // ── lettering → a 3D pen path ──
+  function setNames(d) { raw = d; if (A) writeNames(); }
+  function writeNames() {
+    const { piper, amp, donovan } = raw, n = A.name, w = (g) => g.x1 - g.x0, gap = 0.13;
+    const place = [[piper, 0, 1], [amp, w(piper) + gap * 1.1, 0.92], [donovan, w(piper) + w(amp) * 0.92 + gap * 2.2, 1]];
+    const W = place[2][1] + w(donovan), k = n.w / W, strokes = [];
+    let at = 0;
+    for (const [g, ox, sc] of place) {
+      for (const st of g.strokes) {
+        const pts = [], s = [];
+        for (let i = 0; i < st.length; i += 2) {
+          const p = [((st[i] - g.x0) * sc + ox - W / 2) * k, 0, st[i + 1] * sc * k];
+          p[1] = 0.05 * Math.sin(p[0] * 2.1 + p[2] * 3.0);        // a little depth, so it turns with the camera
+          if (pts.length) at += V.len(V.sub(p, pts[pts.length - 1]));
+          pts.push(p); s.push(at);
+        }
+        // where the pen doubles back, start a fresh ribbon so it never folds over itself
+        for (let i = 1, from = 0; i < pts.length; i++) {
+          const turn = i < pts.length - 1 ? V.dot(V.norm(V.sub(pts[i], pts[i - 1])), V.norm(V.sub(pts[i + 1], pts[i]))) : -1;
+          if (turn < 0.35) { strokes.push({ pts: pts.slice(from, i + 1), s: s.slice(from, i + 1) }); from = i; }
+        }
+        at += 0.10;                                              // pen lifts
+      }
+    }
+    pen = { strokes, total: at - 0.10, k, o: [0, n.y, A.line] };
+    S.namesM = M.basis([1, 0, 0], [0, 1, 0], [0, 0, 1], pen.o);
+    S.nameWidth = 0.068 * k;
+    world.setNames(strokes);
+  }
+  function nibAt(d) {
+    const T = pen.strokes;
+    let i = 0;
+    while (i < T.length - 1 && d > T[i + 1].s[0]) i++;
+    const { pts, s } = T[i], e = s.length - 1;
+    let p, down = true;
+    if (d >= s[e]) {
+      const nx = T[i + 1];
+      p = nx ? V.mix(pts[e], nx.pts[0], smooth((d - s[e]) / (nx.s[0] - s[e] || 1))) : pts[e];
+      down = false;
+    } else {
+      let a = 0, b = e;
+      while (b - a > 1) { const m = (a + b) >> 1; if (s[m] <= d) a = m; else b = m; }
+      p = V.mix(pts[a], pts[b], (d - s[a]) / (s[b] - s[a] || 1));
+    }
+    return { p: V.add(p, pen.o), down };
+  }
+  const written = (u) => { const p = seg(u, ...WRITE); return ease.inOut(p) * 0.35 + p * 0.65; };
+
+  // ── where the spear flies ── `half` is half the picture's width out where it glides
+  function layRoutes(half) {
+    // outside: down the street, straight past the windows with a slight float (lowest under each sill), then up the front of the building
+    const step = 0.825, swell = Array.from({ length: 25 }, (_, i) => { const a = (i - 3) * Math.PI / 2, k = Math.min(1, (i + 1) / 3) * Math.cos(a); return [WIN_X[0] + (i - 3) * step, -0.72 + 0.03 * k, 0.85 - 0.06 * k]; });
+    const out = route([[START_X + A.introD - 1.5, LANE, 1.22], [-56.5, LANE + 0.25, 1.72], [-47, -8.5, 2.5], [-38, -6.9, 2.4], [-31.5, -4.4, 2.1], [-27, -2.1, 1.45],
+      ...swell, [-1.85, -1.25, 1.95], [-0.8, -1.95, 3.4], [0.1, -2.4, 5.0], [0.62, -2.6, 6.6], [0.75, -2.6, 8.2], [0.75, -2.6, 9.8]], 9);
+    const size = Math.min(3.0, 1.62 * half), nose = half * mix(0.44, 0.60, A.tall), top = out.mark[34] - 0.9;       // whole spear in the picture, tip right of the middle
+    const place = (x) => { const i = clamp((x - swell[0][0]) / step, 0, 25.9), j = Math.floor(i); return mix(out.mark[6 + j], out.mark[7 + j], i - j); };
+    const x = (s) => place(WIN_X[0] + PACE * (s - WIN_S[0]) + nose - size / 2);
+    out.fit(curve([[0, SPEAR, 0], [out.mark[5], SPEAR, 0], [x(4.3), size, 0], [x(PASS + 0.3), size, 0], [top, HUNG, 0]]));
+    const a = out.flown(x(3.95)), b = out.flown(x(PASS + 0.15)), pace = (b - a) / (PASS + 0.15 - 3.95), flight = curve([
+      [0.95, 0, 2], [1.25, (a - 10.4) * 0.20], [1.65, (a - 10.4) * 0.63], [2.15, a - 10.4], [2.6, a - 6.1], [3.2, a - 2.75], [3.95, a, pace], [PASS + 0.15, b, pace], [LOOSE, out.flown(top), 6]]);
+    A.out = out;
+    A.along = (s) => out.place(flight(s));
+    // rolls as it comes down the street, then holds itself broadside past the pictures, only just rocking
+    const broad = 3 * Math.PI, rock = 0.14, full = 2 * Math.PI;
+    A.roll = curve([[0.95, 0.9, 7.5], [2.6, broad - 0.7], [WIN_S[0] - 0.8, broad, 0], ...WIN_S.map((t, i) => [t, broad + (i % 2 ? rock : -rock), 0]), [LOOSE, broad + (((out.flat(top) - broad) % full) + full) % full, 0]]);
+    // when the tip, as the camera sees it, reaches the edge of each window
+    A.kindle = WIN_X.map((w, i) => { for (let s = WIN_S[i] - 1.2; ; s += 0.01) { const o = out.ride(A.along(s)), tip = V.mad(o.c, Q.axes(o.q)[0], -o.len / 2), eye = A.ox(s); if (s > WIN_S[i] || eye + (tip[0] - eye) * A.track / (A.track + tip[1]) > w - 0.8) return s; } });
+
+    // over the sign it lets go of the line: whirls round, draws back, and slams into its brackets
+    const from = out.ride(top, A.roll(LOOSE)), way = V.mul(V.sub(from.c, out.ride(A.along(LOOSE - 0.01)).c), 100), d = V.mul(Q.axes(from.q)[0], -1), back = LOCK - 0.17;
+    A.whirl = {
+      x: curve([[LOOSE, from.c[0], way[0]], [back, HOVER[0], 0], [LOCK, SIGN[0], 0]]), y: curve([[LOOSE, from.c[1], way[1]], [back, HOVER[1], -0.5], [LOCK, SIGN[1], 30]]), z: curve([[LOOSE, from.c[2], way[2]], [back, HOVER[2], 0], [LOCK, SIGN[2], -4]]),
+      turn: curve([[LOOSE, Math.atan2(d[2], d[0]), 1.5], [back, 3 * Math.PI + 0.2, 0], [LOCK, 3 * Math.PI, -2.4]]), lean: d[1] / Math.hypot(d[0], d[2]),
+    };
+
+    // inside: off the wall, down in one sweep, level through the doors, and a slow weave up the room
+    const into = route([[2.6, -0.25, 8.42], [0, -0.25, 8.42], [-1.45, -0.40, 8.44], [-2.35, -1.05, 7.75], [-2.3, -2.2, 6.25], [-1.6, -3.3, 4.45], [-0.75, -3.8, 2.95], [-0.16, -2.9, 2.0], [0, -1.1, 1.66], [0.05, 3, 1.72], [0.5, 9.5, 2.1], [-0.45, 17, 2.3], [0, 23, 2.25], [0, 25.2, 2.2]], 1);
+    const off = into.mark[1], sill = into.mark[8];
+    into.fit(curve([[off, HUNG, 0], [off + 6, SPEAR, 0]]));
+    // gathers speed evenly all the way down and up the room, and stops at the picture
+    const t0 = WAKE - 0.06, t2 = 3.8, f0 = into.flown(off), f1 = into.flown(sill), f2 = into.flown(into.len), v = 2 * (f1 - f0) / (SILL - t0), v2 = 2 * (f2 - 3.4 - f1) / (t2 - SILL) - v;
+    const fall = curve([[t0, f0, 0], [mix(t0, SILL, 0.5), mix(f0, f1, 0.25), v / 2], [SILL, f1, v], [t2, f2 - 3.4, v2], [t2 + 0.45, f2, 0]]);
+    A.into = into;
+    A.down = (u) => into.place(fall(u));
+  }
+
+  // ── the spear, outside ──
+  const LAMP = [1.12, 1.0, 0.92], power = (k) => { S.lamp = LAMP.map((v) => v * k); S.bulbs = k; };
+  const street = curve([[0.95, START_X + 4, 8], [1.25, -50], [1.55, -24], [1.95, 25], [2.35, 90], [2.7, 130, 0]]);      // street lamps catch in a line and run on to the Arch
+  function spearOut(s) {
+    if (s < 0.95) {                                               // turns from the loading pose to point down the street
+      const t = ease.inOut(seg(s, 0.18, 0.80)), back = smooth(s, 0.55, 0.95);
+      const a = mix(Math.PI / 2, 0, t), roll = -t * 0.9;
+      return {
+        c: [START_X + A.introD - back * 1.5, LANE, mix(1.5, 1.22, t) - 0.02 * Math.sin(s * 3)], len: SPEAR, glow: 0.12 + 0.75 * back,
+        q: aim([Math.cos(a), Math.sin(a), 0.05 * t], V.norm([-Math.sin(a) * Math.sin(roll), Math.cos(a) * Math.sin(roll), Math.cos(roll)])),
+      };
+    }
+    if (s < LOOSE) {
+      const o = A.out.ride(A.along(s), A.roll(s));
+      o.glow = 1 + 0.8 * A.kindle.reduce((g, k) => g + (s > k ? Math.exp(-(s - k) * 4) * smooth(s, k, k + 0.10) : 0), 0);     // flares as it lights each picture
+      return o;
+    }
+    const k = s - LOCK;
+    if (k < 0) {
+      const { x, y, z, turn, lean } = A.whirl, a = turn(s), d = [Math.cos(a), lean * (1 - smooth(s, LOOSE, LOOSE + 0.3)), Math.sin(a)];
+      return { c: [x(s), y(s), z(s)], q: aim(d, V.cross([0, 1, 0], d)), len: HUNG, glow: 1 + 0.5 * smooth(s, LOOSE, LOCK) };
+    }
+    const ring = Math.exp(-k * 7) * Math.sin(k * 78);                       // and it hums like a tuning fork
+    return { c: [SIGN[0], SIGN[1], SIGN[2] + 0.03 * ring], q: Q.swing(LEFT, 0.022 * ring), len: HUNG, glow: 0.15 + 2.3 * Math.exp(-k * 3.2) };
+  }
+
+  // ── the spear, inside ──
+  const HOLD = V.norm([-0.62, 0.42, -0.66]), PEN = aim(HOLD, [0.6, 0.2, -0.45]);        // like a pen in a right hand
+  function spearIn(u, t) {
+    if (u < WRITE[0]) {
+      const spin = Math.max(0, u - SILL + 0.3), gone = u - WAKE, off = smooth(gone, -0.40, 0) * (1 - smooth(gone, 0.05, 0.7)), pen = smooth(u, WRITE[0] - 0.45, WRITE[0]);
+      const o = A.into.ride(A.down(u), 2 * Math.PI * smooth(gone, -0.30, 0.65) + 1.7 * spin * spin / (spin + 0.4)), p = seg(u, 0, WAKE);
+      if (gone < 0.7) {                                                                  // comes alive: rattles harder and harder, wrenches itself off the wall, dips its head
+        const shake = (0.004 + 0.050 * p * p * p) * (1 - smooth(gone, 0, 0.25));
+        o.c = V.add(o.c, [0.10 * off, -0.75 * off, 0.24 * off + 0.7 * shake * Math.sin(t * 71)]);
+        o.q = Q.swing(o.q, -0.16 * off + shake * Math.sin(t * 88));
+      }
+      o.glow = gone < 0 ? mix(0.15, 1.6, p * p) : 1.1 + 1.4 * Math.exp(-gone * 4);
+      if (pen > 0) { const w = writer(u); o.c = V.mix(o.c, w.c, pen); o.q = Q.slerp(o.q, w.q, pen); o.len = mix(o.len, w.len, pen); }
+      return o;
+    }
+    return writer(u);
+  }
+  // writes, then hangs itself above the picture the way it does outside
+  function writer(u) {
+    const len = A.name.w * 0.44, n = nibAt(written(u) * pen.total), up = smooth(u, WRITE[1] + 0.05, WRITE[1] + 1.0);
+    const c = V.mix(V.mad(n.p, HOLD, -len / 2), A.hang, up);
+    c[1] -= Math.sin(up * Math.PI) * 0.5;
+    return { c, q: Q.slerp(PEN, LEFT, up), len: mix(len, A.hangLen, up), glow: mix(1.0, 0.2, up), nib: n.p, writing: n.down && u > WRITE[0] && u < WRITE[1] };
+  }
+
+  function placeSpear(o, light = 1) {
+    const [x, y, z] = Q.axes(o.q), sp = S.spear, g = o.glow * light;
+    sp.m = M.basis(x, y, z, o.c); sp.len = o.len; sp.glow = o.glow;
+    sp.a = V.mad(o.c, x, -o.len / 2); sp.b = V.mad(o.c, x, o.len / 2);
+    sp.light = [2.6 * g, 1.18 * g, 0.36 * g];
+    sp.amb = 0.8 + o.glow * 0.25;
+  }
+  // what it leaves in the air: a haze of light around and behind it, and three wisps winding round the shaft
+  const along = (n, f) => Array.from({ length: n }, (_, i) => f(i / (n - 1)));
+  const WISPS = [[3.6, 2.4, 0, 1], [-2.7, -1.7, 2.1, 0.8], [5.2, 3.3, 4.2, 0.62]], BITS = 48, thin = along(BITS, (f) => smooth(f, 0, 0.12) * (1 - f));      // each: twist, spin, start, how wide
+  function trail(way, x, o, speed, t, wound = 1, gain = 1) {
+    const size = o.len, off = V.sub(o.c, way.ride(x, 0, size).c), k = clamp(speed / PACE) * gain, back = Math.min(5, 0.8 + speed * 0.22);
+    if (k < 0.02) return;
+    const clear = (p) => smooth(V.len(V.sub(p, S.cam.eye)), 0.5, 2.3);                        // gone before it crosses the lens
+    const haze = along(40, (f) => V.mad(way.line(x + size * 0.40 - (size * 0.9 + back) * f), off, 1 - f));
+    S.wakes.push({ pts: haze, s: haze.map((p, i) => smooth(i / 39, 0, 0.16) * (1 - i / 39) * clear(p)), width: 0.12 * size / (1 + speed * 0.05), gain: 0.55 * k, core: 0 });
+    if (wound <= 0) return;
+    const len = size * 0.95 + back * 0.9, slack = 1 / Math.max(1, speed * 0.16), rail = along(BITS, (f) => {
+      const at = x + size * 0.43 - len * f, p = way.line(at), w = way.wing(at);
+      return [V.mad(p, off, 1 - f), w, V.cross(V.norm(V.sub(way.line(at + 0.05), p)), w)];
+    });
+    for (const [twist, spin, phase, wide] of WISPS) {
+      const pts = rail.map(([c, w, b], i) => {
+        const f = i / (BITS - 1), a = f * len * twist * slack - t * spin + phase, r = wide * size ** 0.7 * (0.012 + 0.10 * smooth(f, 0, 0.32) + 0.05 * f) * (1 + 0.3 * Math.sin(f * 9 - t * 3 + phase));
+        return V.mad(V.mad(c, w, r * Math.cos(a)), b, r * Math.sin(a));
+      });
+      S.wakes.push({ pts, s: thin, width: 0.043 * Math.sqrt(size), gain: k * wound, core: 1, seed: phase });
+    }
+  }
+  // the arcs that both ends draw as it whirls
+  function sweep(fly, now, span, gain) {
+    const n = 30, was = along(n, (f) => fly(now - span * f)).map((o) => [o.c, V.mul(Q.axes(o.q)[0], o.len * 0.47)]);
+    for (const side of [-1, 1]) {
+      const pts = was.map(([c, d]) => V.mad(c, d, side));
+      S.wakes.push({ pts, s: pts.map((_, i) => 1 - i / (n - 1)), width: side < 0 ? 0.34 : 0.22, gain: gain * (side < 0 ? 1 : 0.7), core: 0.5 });
+    }
+  }
+  function shock(p, r, gain, k) { if (k > 0 && k < 1) S.flares.push({ p, r, gain: gain * (1 - k) ** 1.6, turn: 0, ray: 0, ring: 0.02 + 0.98 * ease.out(k) }); }
+  function glint(p, r, gain, turn = 0, ray = 1.1) { if (gain > 0.01) S.flares.push({ p, r, gain, turn, ray }); }
+
+  const vel = (f, t) => (f(t + 0.02) - f(t - 0.02)) / 0.04;
+  const creep = (k) => 1 - (1 - k) ** 2;                          // the camera never quite stops at the doors: `near` 0 … 1 is how far it has crept up
+
+  // look = [x, y] from the pointer or a tilting phone: slide sideways, keep the subject put
+  function lens(eye, yaw, pitch, roll, fov, shift, look, hold, give, speed) {
+    const f = [Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch)], r = [Math.sin(yaw), -Math.cos(yaw), 0], c = S.cam;
+    c.eye = V.add(eye, V.add(V.mul(r, look[0] * give), [0, 0, look[1] * give * 0.45]));
+    c.look = V.mad(eye, f, hold); c.roll = roll; c.fov = A.vf * (1 + fov); c.shift = shift;
+    S.speed = clamp(speed / 20, 0, 1) ** 1.4 * 0.075;
+  }
+
+  // ── outside ──
+  // `stir`: how much the typing has woken it, `since`: seconds since the last letter
+  function outside(s, look, t, rate = 1, stir = 0, since = 9, near = 0) {
+    s = clamp(s, 0, OUT_END);
+    S.time = t; S.wakes = []; S.flares = []; S.frames = [];
+    const eye = [A.ox(s), A.oy(s), A.oz(s)], yaw = A.oyaw(s);
+    const tracking = smooth(s, 3.7, WIN_S[0] - 0.3) * (1 - smooth(s, WIN_S[5] + 0.25, WIN_S[5] + 1.2)), end = smooth(s, LOCK - 1, LOCK + 0.5);
+    const k = s - LOCK, hit = k > 0 ? Math.exp(-k * 5.5) : 0;                                          // the whole street jumps when it lands
+    const calm = 0.006 + 0.012 * smooth(s, 1.2, 2.2) * (1 - smooth(s, 3, 4)), sh = (a, b) => Math.sin(t * a) * Math.sin(t * b);
+    eye[1] += sh(1.3, 0.7) * calm; eye[2] += sh(1.7, 0.9) * calm + hit * 0.08 * Math.sin(k * 70);
+    const fwd = vel(A.ox, s) * Math.cos(yaw) + vel(A.oy, s) * Math.sin(yaw);
+    lens(eye, yaw, A.opit(s) + hit * 0.007 * Math.sin(k * 58), A.oroll(s) + hit * 0.008 * Math.sin(k * 49), A.ofov(s) - 0.045 * creep(near), A.oshift(s) - 0.03 * creep(near),
+      look, mix(mix(14, A.track + 0.4, tracking), A.poster, end), mix(0.35, 0.16, tracking) + 0.4 * end, Math.max(0, fwd * rate));
+    const slide = vel(A.ox, s) * rate;
+    S.pan = [clamp(Math.sign(slide) * Math.max(0, Math.abs(slide) - 1.6 * PACE) * tracking * 0.011 / A.runW, -0.14, 0.14), 0];      // blurs when it's rushed, not at its own pace
+
+    const o = spearOut(s), rest = smooth(k, 0.55, 1);
+    if (rest > 0) {                                                                          // asleep, just: it breathes, and a glint runs along it now and then
+      o.glow += rest * (0.05 + 0.05 * Math.sin(t * 1.6)) + 0.9 * stir;
+      o.c[2] += 0.02 * stir * Math.sin(t * 71); o.q = Q.swing(o.q, 0.022 * stir * Math.sin(t * 83));
+    }
+    const run = since < 0.45 ? since / 0.4 : rest > 0 ? (t % 4.5) / 0.9 : 9;
+    S.spear.rise = 1.03 - 1.1 * run; S.spear.band = since < 0.45 ? 1.6 : 0.5;
+    placeSpear(o, s < 0.95 ? 0.5 : mix(1, 0.62, smooth(s, 2.6, 3.8) * (1 - smooth(s, PASS + 0.2, PASS + 1))));                              // so close to the wall it would drown itself out
+    if (s > 0.95 && s < LOOSE + 0.1) trail(A.out, A.along(s), o, vel(A.along, s), t, smooth(s, 2.4, 3.2), 1 - smooth(s, LOOSE - 0.15, LOOSE + 0.1));
+    if (s > LOOSE - 0.15 && k < 0.22) sweep(spearOut, s, 0.30, smooth(s, LOOSE - 0.15, LOOSE + 0.1) * (1 - smooth(k, 0, 0.22)));
+    const lit = o.glow - 1;
+    if (s > 0.95 && k < 0) glint(S.spear.a, o.len * 0.30, 0.55 * smooth(s, 0.95, 1.6) + 1.1 * Math.max(0, lit), t * 0.5);
+    if (hit > 0.01) {
+      for (const x of [-1.35, 0, 1.35]) glint([x, -0.6, SIGN[2]], x ? 2.4 : 5, (x ? 1.5 : 1.0) * Math.exp(-k * 11), 0, x ? 0.8 : 0);
+      shock([0, -0.35, SIGN[2]], 15, 1.1, k / 0.6);                                          // the blow goes out across the bricks
+    }
+    A.kindle.forEach((at, i) => { if (s > at && s < at + 1.3) S.frames.push({ x: WIN_X[i], head: FRAME * smooth(s, at - 0.12, at + CATCH), gain: 1 - smooth(s, at + CATCH * 0.8, at + CATCH + 0.25), stay: 1 - smooth(s, at + CATCH, at + 1.3) }); });
+
+    power(1);
+    S.wave[0] = s < 0.95 ? -200 : s < PASS ? Math.min(S.spear.a[0] + mix(0.5, -0.5 * o.len - 0.4, smooth(s, 2.6, 3.8)), -2.35) : -2.35;       // SqWires' own lamps come on with it, as far as the doors
+    S.front = s < 0.95 ? -200 : street(s);
+    S.wave[1] = k > 0 ? k * 36 : 0;
+    S.wave[2] = -10;
+    PHOTOS.forEach((n, i) => { S.photo[n] = seg(s, A.kindle[i], A.kindle[i] + CATCH); });
+    S.picture = 0; S.names = 0; S.nameLight = [0, 0, 0, 0];
+    S.door = 0; S.inside = 0; S.showExt = true; S.showHall = false; S.sky = true;
+    S.town = s < 5.4;
+    S.mirror = mix(0, 0.14, smooth(s, 3.9, 4.5) * (1 - smooth(s, WIN_S[5] + 0.35, WIN_S[5] + 0.95)));
+    S.arch = s < 5 ? mix(0.30, 0.235, A.tall) : 0; S.archDir = [1, 0, 0];
+    S.moonDir = V.norm(s < 7 ? [1, mix(-0.30, -0.105, A.tall), mix(0.30, 0.50, A.tall)] : A.moon);
+    S.cityGlow = 0.55;
+    S.exposure = mix(1.55, 1.45, tracking) * (1 + 0.6 * hit);
+    S.vignette = mix(0.62, 0.5, tracking);
+    S.bloom = 0.036; S.blur = 0;
+    return S;
+  }
+
+  // ── inside ── u: seconds since the password, q: page scroll (0 names, 1 form, 2 the last view)
+  function inside(u, q, look, t, near = 0) {
+    S.time = t; S.wakes = []; S.flares = []; S.frames = [];
+    const w = clamp(u, 0, IN_END);
+    const crept = creep(near) * (1 - smooth(u, 0, 0.85));
+    let y = A.iy(w), z = A.iz(w), shift = A.ishift(w) - 0.03 * crept, blur = 0, dim = 1;
+    const form = smooth(q, 0.10, 0.95), out = smooth(q, 1.08, 1.96), rise = smooth(out, 0.62, 1);
+    if (q > 0) {
+      y = mix(mix(y, 12.4, form), A.last.y, ease.inOut(out) * 0.6 + out * 0.4);
+      z = mix(mix(z, 1.72, form), A.last.z, rise);
+      shift = mix(mix(shift, 0, form), A.last.shift, rise);
+      blur = 0.92 * smooth(q, 0.35, 0.95) * (1 - smooth(q, 1.06, 1.35)); dim = mix(1, 0.5, blur);
+    }
+    const outdoors = y < -0.35;
+    S.pan = [0, 0];
+    lens([Math.sin(t * 1.1) * Math.sin(t * 0.63) * 0.006, y, z + Math.sin(t * 0.9) * 0.004], Math.PI / 2, 0, 0, q > 0 ? 0 : A.ifov(w) - 0.045 * crept, shift,
+      look, outdoors ? 14 : Math.max(4, 25.6 - y), outdoors ? 0.5 : 0.30, q > 0 ? 0 : Math.max(0, vel(A.iy, w)));
+
+    const home = q > 1.5;                                        // by the time we look up, it is back above the sign
+    const o = home ? { c: SIGN, q: LEFT, len: HUNG, glow: 0.16 } : spearIn(u < IN_END ? u : 99, t);
+    placeSpear(o, u < WRITE[0] ? 1.15 : 0.5);
+    const lit = seg(u, 0, STIR), gone = u - WAKE, coil = smooth(u, STIR - 0.15, WAKE);
+    S.spear.rise = 1.03 - 1.08 * lit * lit; S.spear.band = u < WAKE ? 2.6 * (1 - smooth(u, STIR, WAKE)) : 0;      // light runs down the shaft and out to the tip
+    if (u < WRITE[0]) {
+      if (coil > 0) trail(A.into, A.down(u), o, Math.max(PACE * coil, vel(A.down, u)), t * 2.2, 1 - smooth(u, SILL - 0.3, SILL + 0.1), coil);
+      glint(S.spear.a, o.len * 0.30, (0.6 * smooth(u, STIR - 0.1, STIR + 0.1) + 1.5 * Math.exp(-(((u - STIR) / 0.13) ** 2)) + (gone > 0 ? 1.4 * Math.exp(-gone * 6) : 0)) * (1 - smooth(u, WRITE[0] - 0.5, WRITE[0])), t * 0.5);
+      shock(V.add(SIGN, [0, -0.8, 0.2]), 8, 1.1, gone / 0.5);
+    }
+    if (u > SILL - 0.05) glint([0, -0.3, 1.7], 2.4, 1.1 * Math.exp(-(u - SILL + 0.05) * 8), 0.4, 0.6);
+    S.nib = o.writing ? o.nib : null;
+
+    // the building's lights sink while it gathers itself, and surge as it goes
+    power(1 - 0.88 * smooth(u, 0.05, 0.6) * (1 - smooth(gone, -0.04, 0.10)) * (1 + 0.10 * Math.sin(t * 47) * Math.sin(t * 31)) + (gone > 0 ? 0.7 * Math.exp(-gone * 4) * smooth(gone, 0, 0.10) : 0));
+    S.wave[0] = S.front = 200; S.wave[1] = 99;
+    S.wave[2] = u > IN_END ? 60 : u < DOORS ? -4 : Math.max(-4, A.into.line(A.down(u))[1]) + 1.6 + Math.max(0, u - 3.7) * 14;
+    PHOTOS.forEach((n) => { S.photo[n] = 1; });
+    S.picture = seg(u, 3.6, 4.6);
+    const p = seg(u, ...WRITE);
+    S.names = u > WRITE[1] ? 1e3 : p > 0 ? written(u) * pen.total : 0;
+    S.nameGain = 0.95;
+    S.nameLight = [0, pen.o[1], pen.o[2], 0.8 * p];
+    S.door = mix(ease.outBack(seg(u, DOORS, DOORS + 0.72)) * 1.72, 0, smooth(q, 1.60, 1.85));
+    S.inside = seg(u, DOORS, DOORS + 0.3) * (1 - smooth(q, 1.6, 1.9));
+    S.showExt = y < 2.4; S.town = false;
+    S.showHall = S.door > 0.004 || !outdoors;
+    S.sky = S.showExt;
+    S.mirror = outdoors ? 0 : 0.19;
+    const last = smooth(q, 1.3, 1.6);
+    S.arch = last > 0 ? mix(0.54, 0.50, A.tall) : 0; S.archDir = [0, 1, 0];
+    S.moonDir = V.norm(last > 0 ? [0, 1, mix(0.34, 0.30, A.tall)] : A.moon);
+    S.exposure = mix(1.5, 1.42, smooth(y, -3, 4)) * dim;
+    S.bloom = 0.036;
+    S.blur = blur; S.vignette = 0.55; S.cityGlow = 0.55;
+    return S;
+  }
+
+  return { S, layout, setNames, outside, inside, get A() { return A; } };
+}
+return { WIN_S, LOCK, OUT_END, CATCH, WAKE, DOORS, SILL, WRITE, FREE, IN_END, createJourney };
+})();
+
+// ── src/rsvp.js ──
+const _rsvp = (() => {
+// The RSVP form: three short steps, then sent to whatever js/config.js points at.
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+function setupRsvp({ passcode, onStep = () => {}, onDone = () => {} }) {
+  const SITE = window.SITE || {};
+  const wizard = $('#wizard'), card = $('#card'), steps = $$('.step', wizard), bars = $$('#progress li');
+  const back = $('#back'), next = $('#next'), send = $('#send'), err = $('#formErr');
+  let step = 0;
+  $('#previewNote').hidden = !!SITE.endpoint;
+
+  const go = (n) => {
+    step = n;
+    steps.forEach((s, i) => s.classList.toggle('on', i === n));
+    bars.forEach((b, i) => b.classList.toggle('on', i <= n));
+    back.hidden = n === 0;
+    next.hidden = n === steps.length - 1;
+    send.hidden = !next.hidden;
+    err.textContent = '';
+    onStep(card);
+  };
+  const valid = () => {
+    const fields = $$('input, textarea', steps[step]).filter((f) => f.type !== 'hidden');
+    fields.forEach((f) => f.classList.remove('bad'));
+    const bad = fields.find((f) => !f.checkValidity());
+    if (!bad) return true;
+    if (bad.type === 'radio') err.textContent = 'Choose accepts or declines.';
+    else {
+      bad.classList.add('bad');
+      err.textContent = bad.validity.valueMissing ? 'This field is required.' : 'Check this field.';
+      bad.focus();
+    }
+    return false;
+  };
+  next.addEventListener('click', () => valid() && go(step + 1));
+  back.addEventListener('click', () => go(step - 1));
+  wizard.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && step < steps.length - 1) { e.preventDefault(); next.click(); }
+  });
+
+  // attending, and how many
+  const coming = $('#comingFields'), out = $('#partyOut'), size = wizard.elements.partySize, guests = $('#guestNamesWrap');
+  $$('input[name="attending"]', wizard).forEach((r) => r.addEventListener('change', () => { coming.hidden = r.value !== 'yes'; err.textContent = ''; }));
+  const setParty = (n) => {
+    n = Math.min(SITE.maxParty || 8, Math.max(1, n));
+    size.value = out.textContent = n;
+    guests.hidden = n < 2;
+  };
+  $('#minus').addEventListener('click', () => setParty(+size.value - 1));
+  $('#plus').addEventListener('click', () => setParty(+size.value + 1));
+
+  async function deliver(data) {
+    const url = SITE.endpoint;
+    if (!url) {
+      console.info('Preview mode, nothing was sent:', data);
+      return new Promise((r) => setTimeout(r, 600));
+    }
+    if (url.includes('script.google.com')) {
+      // text/plain keeps this a "simple" request, which Apps Script needs.
+      const opts = { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(data) };
+      let res;
+      try {
+        res = await fetch(url, opts);
+      } catch {
+        await fetch(url, { ...opts, mode: 'no-cors' });        // still lands in the sheet
+        return;
+      }
+      const reply = await res.json().catch(() => ({ ok: res.ok }));
+      if (!reply.ok) throw new Error(reply.error || 'rejected');
+      return;
+    }
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(data) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+  }
+
+  wizard.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!valid()) return;
+    const data = Object.fromEntries(new FormData(wizard));
+    if (data.website) return;                                   // bots fill the hidden field
+    delete data.website;
+    const yes = data.attending === 'yes';
+    if (!yes) { data.partySize = 0; data.guestNames = ''; data.dietary = ''; }
+    data.passcode = passcode();
+
+    send.disabled = back.disabled = true;
+    send.textContent = 'Sending…';
+    try {
+      await deliver(data);
+    } catch (x) {
+      console.error(x);
+      err.textContent = "Couldn't send. Please try again.";
+      send.disabled = back.disabled = false;
+      send.textContent = 'Send RSVP';
+      return;
+    }
+    $('#doneTitle').textContent = `Thank you, ${data.fullName.trim().split(/\s+/)[0]}`;
+    $('#doneText').textContent = yes ? 'Your RSVP is in. See you there.' : "Your RSVP is in. We'll miss you.";
+    wizard.hidden = true;
+    const done = $('#done');
+    done.hidden = false;
+    onDone(yes);
+    done.focus({ preventScroll: true });
+  });
+}
+return { setupRsvp };
+})();
+
+// ── src/main.js ──
+const _main = (() => {
+// Ties the page to the world: loading, the walk, the password, scrolling and touch.
+const { createWorld, PHOTOS } = _world;
+const { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S, WAKE, CATCH, DOORS, SILL, FREE } = _journey;
+const { setupRsvp } = _rsvp;
+const { V, clamp, mix, smooth } = _gl;
+
+const SITE = window.SITE || {};
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const html = document.documentElement, canvas = $('#world'), boot = $('#boot'), street = $('#street'), gate = $('#gate'), pass = $('#pass'), inside = $('#inside'), veil = $('#veil'), probe = $('#safe');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches;
+const safeH = () => probe.offsetHeight || innerHeight;            // height that shows even with the browser's toolbar out
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const rand = (a, b) => a + Math.random() * (b - a);
+const buzz = (ms) => { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); };
+
+/* ── Dates ─────────────────────────────────────────── */
+const when = SITE.date ? new Date(SITE.date) : null, hasDate = when && !isNaN(when);
+$$('[data-date-long]').forEach((el) => {
+  el.textContent = hasDate ? when.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : el.classList.contains('hero-date') ? '' : 'Date to be announced';
+});
+$$('[data-date-time]').forEach((el) => { el.textContent = hasDate ? when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; });
+if (hasDate && when > Date.now()) {
+  const box = $('#countdown');
+  box.hidden = false;
+  const tick = () => {
+    const n = Math.max(0, Math.floor((when - Date.now()) / 1000));
+    const parts = { d: Math.floor(n / 86400), h: Math.floor((n % 86400) / 3600), m: Math.floor((n % 3600) / 60), s: n % 60 };
+    for (const k in parts) $(`[data-cd="${k}"]`, box).textContent = parts[k];
+  };
+  tick();
+  setInterval(tick, 1000);
+}
+if (SITE.rsvpBy) { $('#rsvpBy').textContent = SITE.rsvpBy; $('#rsvpBy').hidden = false; }
+
+/* ── State ─────────────────────────────────────────── */
+let world = null, journey = null, S = null, flat = false;
+let stage = 'boot';                    // boot → street → hall
+let s = 0, u = 0, q = 0, clock = 0;    // seconds down the street, seconds since the password, page scroll, wall clock
+let rolling = false, rate = 0, fling = 0, hurry = false, rush = false, hallIn = false, manual = false;
+let sent = false, clear = 0, cheer = 0;  // RSVP is in: the room comes into focus, and the fountains go if they're coming
+let grip = null;                       // finger or mouse button held on the street
+let stir = 0, tapped = -9;             // how much the typing has woken the spear, and when the last letter went in
+let held = 0, near = 0;                // how long we've stood at the doors, and how far the camera has crept up on them
+const READ = 2.8;                      // someone who has already given the password still gets this long with "You're invited"
+const look = [0, 0], aim = [0, 0], tilt = [0, 0];
+
+/* ── Password ──────────────────────────────────────── */
+const code = (SITE.passcode || '').trim().toLowerCase();
+let typed = '';
+try { typed = localStorage.getItem('rsvp-pass') || ''; } catch { /* private mode */ }
+const known = () => !code || typed === code;
+
+gate.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = pass.value.trim().toLowerCase();
+  if (v !== code) {
+    $('#gateErr').textContent = v ? 'Incorrect password.' : 'Enter the password.';
+    gate.classList.remove('shake');
+    void gate.offsetWidth;
+    gate.classList.add('shake');
+    pass.focus();
+    return;
+  }
+  typed = v;
+  try { localStorage.setItem('rsvp-pass', v); } catch { /* private mode */ }
+  $('#gateErr').textContent = '';
+  enter();
+});
+
+/* ── Moving between the two halves ─────────────────── */
+function toStreet() {
+  stage = 'street';
+  s = calm ? OUT_END : 0; rate = fling = held = near = 0; hurry = false;
+  html.classList.remove('at-hall', 'waking', 'open', 'named', 'gate-on');
+  html.classList.add('at-street');
+  html.classList.toggle('known', known());
+  scrollTo(0, 0);
+}
+async function enter() {
+  if (stage === 'hall') return;
+  pass.blur();
+  if (calm || flat) { veil.classList.add('on'); await wait(320); }
+  stage = 'hall';
+  u = calm ? IN_END : 0; q = 0; rush = false;
+  html.classList.remove('at-street', 'gate-on');
+  html.classList.add('at-hall');
+  if (!calm && !flat) html.classList.add('waking');                 // "You're invited" stays until the spear tears loose
+  inside.focus({ preventScroll: true });
+  scrollTo(0, 0);
+  if (calm || flat) { html.classList.add('open', 'named'); await wait(60); veil.classList.remove('on'); }
+  buzz([8, 40, 10, 40, 14, 40, 20, 40, 60]);
+}
+pass.addEventListener('input', () => {
+  if (stage !== 'street' || s < LOCK) return;
+  stir = Math.min(1, stir + 0.4); tapped = clock;
+  for (let i = 0; i < 9; i++) loosen();
+});
+$('#skip').addEventListener('click', () => { if (stage === 'street') hurry = true; });
+$('#again').addEventListener('click', async () => {
+  veil.classList.add('on');
+  await wait(420);
+  toStreet();
+  await wait(200);
+  veil.classList.remove('on');
+});
+
+/* ── Street: runs by itself; drag or scroll to steer it, hold to stop ── */
+street.addEventListener('pointerdown', (e) => {
+  if (stage !== 'street' || e.target.closest('form, button')) return;
+  if (document.activeElement === pass) return pass.blur();
+  grip = { x: e.clientX, y: e.clientY, v: 0, t: performance.now(), hold: s > LOCK + 0.6 ? safeH() * 0.24 : 0 };      // at the doors it takes a real swipe to walk back
+  try { street.setPointerCapture(e.pointerId); } catch { /* fine */ }
+});
+street.addEventListener('pointermove', (e) => {
+  if (!grip) return;
+  const now = performance.now(), dt = Math.max(8, now - grip.t) / 1000;
+  let dy = grip.y - e.clientY;
+  if (grip.hold > 0) { grip.hold += Math.min(0, dy) + Math.max(0, dy) * 0.5; dy = 0; }
+  const ds = (dy / safeH()) * 5.5;
+  s = clamp(s + ds, 0, OUT_END);
+  grip.v = mix(grip.v, ds / dt, 0.4);
+  aim[0] = clamp(aim[0] - ((e.clientX - grip.x) / innerWidth) * 2.4, -1, 1);
+  grip.x = e.clientX; grip.y = e.clientY; grip.t = now;
+});
+const letGo = () => { if (grip) { fling = performance.now() - grip.t < 90 ? clamp(grip.v, -7, 7) : 0; grip = null; } };
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => street.addEventListener(n, letGo));
+addEventListener('wheel', (e) => {
+  if (stage === 'street') fling = clamp(fling + e.deltaY * 0.012, -7, 7);
+  else if (stage === 'hall' && !html.classList.contains('open')) rush = true;
+}, { passive: true });
+addEventListener('touchmove', (e) => { if (!html.classList.contains('open') && e.cancelable) e.preventDefault(); }, { passive: false });   // older iPhones scroll anyway
+addEventListener('pointerdown', () => { if (stage === 'hall' && !html.classList.contains('open') && u > 0.4) rush = true; });
+addEventListener('keydown', (e) => {
+  if (stage !== 'street' || e.target.closest?.('input, button')) return;
+  if (e.key === 'Escape') hurry = true;
+  else if (['ArrowDown', 'ArrowRight', ' ', 'PageDown'].includes(e.key)) fling = 5;
+  else if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key)) fling = -5;
+});
+
+/* ── Looking around, and the sparkler ──────────────── */
+const trail = [];
+function sparkle(x, y) {
+  if (!S || calm || flat || (stage === 'hall' ? u < IN_END - 1 || (q > 0.5 && q < 1.8) : s < LOCK + 0.6)) return;
+  const d = stage === 'hall' && q < 1 ? 2.4 : 6;
+  const p = world.point(x / innerWidth, y / canvas.clientHeight, S.cam, d), last = trail[0];
+  const step = last ? V.len(V.sub(p, last.p)) / d : 0;
+  if (last && step < 0.004) return;
+  trail.unshift({ p, d, t: clock });
+  if (trail.length > 48) trail.pop();
+  for (let i = 0; i < Math.min(12, 3 + step * 60); i++) {
+    const w = last ? V.mix(p, last.p, Math.random()) : p;
+    const a = rand(0, 6.283), v = d * rand(0.05, 0.34);
+    world.emit(w, [Math.cos(a) * v, rand(-0.12, 0.12) * d, Math.sin(a) * v + 0.05 * d], { life: rand(0.18, 0.75), size: rand(0.0018, 0.0038) * d, drag: 2.6, grav: 0.5 * d, col: [9, 5.2, 2.1] });
+  }
+}
+addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
+  aim[0] = (e.clientX / innerWidth) * 2 - 1;
+  aim[1] = 1 - (e.clientY / innerHeight) * 2;
+  if (!e.target.closest?.('.card, form')) sparkle(e.clientX, e.clientY);
+});
+['touchstart', 'touchmove'].forEach((n) => addEventListener(n, (e) => { if (!e.target.closest?.('.card, form, a, button')) sparkle(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true }));
+let level = null;
+addEventListener('deviceorientation', (e) => {                    // Android; iPhones would have to ask first, so they don't
+  if (e.gamma == null) return;
+  level = level ? [mix(level[0], e.gamma, 0.01), mix(level[1], e.beta, 0.01)] : [e.gamma, e.beta];
+  tilt[0] = clamp((e.gamma - level[0]) / 22, -1, 1); tilt[1] = clamp((e.beta - level[1]) / 22, -1, 1);
+});
+
+/* ── Sparks ────────────────────────────────────────── */
+// home: it hits the wall hard enough to throw sparks, and knocks the dust off the bricks
+function slam() {
+  buzz([45, 30, 15]);
+  for (let i = 0; i < 190; i++) {
+    const x = i % 3 ? rand(-2.1, 2.1) : (i % 2 ? 1.35 : -1.35) + rand(-0.05, 0.05);
+    world.emit([x, -0.34, 8.42 + rand(-0.05, 0.05)], [x * 0.7 + rand(-2.2, 2.2), rand(-5, -0.4), rand(-1.5, 4.6)], { life: rand(0.4, 1.6), size: rand(0.018, 0.045), floor: 0.15, col: [11, 5.8, 1.9] });
+  }
+  for (let i = 0; i < 130; i++) mote([rand(-2.3, 2.3), rand(-0.6, -0.3), 8.42 + rand(-0.15, 0.15)], [rand(-1.6, 1.6), rand(-1.6, 0), rand(-1.0, 1.6)], 3, rand(1.2, 3.2));
+}
+// it shakes in its brackets
+function loosen() {
+  world.emit([(Math.random() < 0.5 ? -1.35 : 1.35) + rand(-0.12, 0.12), -0.36, 8.36], [rand(-0.7, 0.7), rand(-0.9, 0), rand(-0.6, 1.2)], { life: rand(0.35, 1.1), size: rand(0.018, 0.034), col: [10, 5.4, 1.8] });
+}
+function breakFree() {
+  for (let i = 0; i < 150; i++) { const x = rand(-2.2, 2.2); mote([x, -0.4, 8.42 + rand(-0.1, 0.1)], [x * 0.4 + rand(-1.5, 1.5), rand(-3.2, 0), rand(-1.4, 2.2)], 3, rand(0.8, 2.4)); }
+  for (let i = 0; i < 50; i++) loosen();
+}
+function burst() {
+  buzz(20);
+  for (let i = 0; i < 150; i++) { const a = rand(0, 6.283), r = rand(0.2, 1.4); mote([r * Math.cos(a), -0.2, 1.7 + r * Math.sin(a)], [Math.cos(a) * rand(0.4, 2.6), rand(-3, 6), Math.sin(a) * rand(0.4, 2.2)], 2.2, rand(0.6, 1.8)); }
+}
+// gold dust: round, twinkling, and in no hurry to come down
+const puff = (r) => [rand(-r, r), rand(-r, r), rand(-r, r)];
+const mote = (p, v, far, life) => world.emit(p, v, { life, size: rand(0.005, 0.013) * far * (Math.random() < 0.12 ? 1.8 : 1), col: [10, 5.6, 1.9], drag: 2.1, grav: 0.06, twinkle: rand(5, 16), streak: 0.005 });
+// it comes off the light wound round the spear and keeps turning the same way
+let nose = null;
+function shed(f, dt, perSecond) {
+  const { a, b, len } = f.spear, far = clamp(V.len(V.sub(a, f.cam.eye)) / 2.5, 1, 6) ** 0.6, v = nose ? V.mul(V.sub(a, nose), 1 / Math.max(dt, 0.004)) : [0, 0, 0], keep = 0.55 * Math.min(1, 6 / (V.len(v) || 1)), ax = V.norm(V.sub(a, b));
+  nose = a;
+  drip(dt, perSecond, () => {
+    const t = Math.random() ** 1.4, out = V.norm(V.cross(ax, puff(1))), r = len * (0.015 + 0.075 * Math.min(1, t * 2.5)), turn = len * rand(0.15, 0.55);
+    mote(V.mad(V.mix(a, b, t * 1.1), out, r), V.add(V.mul(v, keep * rand(0.4, 1)), V.add(V.mul(V.cross(ax, out), turn), V.mul(out, turn * rand(0, 0.7)))), far, rand(0.7, 2.3));
+  });
+}
+function light(f, dt, photo, p) {
+  const { c } = world.photos[photo];
+  drip(dt, 230, () => {
+    // out to wherever the light is about to be, spreading from the corner it came in at
+    const r = p * 2.6 + rand(0.2, 1.3), way = rand(0, 1.57), x = r * Math.cos(way) - 0.62, z = r * Math.sin(way) - 1.0;
+    if (x > 0.68 || z > 0.95) return;
+    const from = V.add(V.mix(f.spear.a, f.spear.b, rand(0, 0.2)), puff(0.06)), drag = rand(2.4, 4.4);
+    world.emit(from, V.add(V.mul(V.sub([c[0] + x, rand(-0.30, -0.10), c[2] + z], from), drag), puff(0.4)), { life: rand(0.6, 1.7), size: rand(0.004, 0.010), col: [7, 4.2, 1.6], drag, grav: -0.05, twinkle: rand(8, 20), streak: 0.003 });
+  });
+}
+// the light has gone all the way round the window: a last puff where it meets
+function pop(photo) {
+  const { c } = world.photos[photo];
+  for (let i = 0; i < 26; i++) { const a = rand(0, 6.283), v = rand(0.2, 1.5); mote([c[0] + 0.88, -0.08, 2.98], [Math.cos(a) * v, rand(-0.8, 0), Math.sin(a) * v], 1, rand(0.5, 1.6)); }
+}
+let owed = 0;
+const drip = (dt, perSecond, fn) => { owed += dt * perSecond; for (; owed >= 1; owed--) fn(); };
+const fountain = (x, y, h) => world.emit([x + rand(-0.03, 0.03), y, 0.22], [rand(-0.6, 0.6), rand(-0.4, 0.4), h * rand(0.72, 1)], { life: rand(0.65, 1.25), size: rand(0.004, 0.008), drag: 0.7, grav: 6.5, floor: 0.2, col: [8, 4.8, 2.0] });
+
+/* ── Every frame ───────────────────────────────────── */
+function walk(dt) {
+  const was = s;
+  rate += ((grip || !rolling ? 0 : hurry ? 10 : 1) - rate) * (1 - Math.exp(-dt * (hurry ? 4 : 7)));
+  s = clamp(s + dt * (rate + fling), 0, OUT_END);
+  fling *= Math.exp(-dt * 5);
+  const past = s > WIN_S[5] - 0.9;                                 // Skip runs ahead to here; the climb and the landing play as they are
+  if (past) hurry = false;
+  if (past !== html.classList.contains('past')) html.classList.toggle('past', past);
+  if (was < LOCK && s >= LOCK) slam();
+  stir *= Math.exp(-dt * 2);
+  const on = s > LOCK + 0.4;
+  if (on !== html.classList.contains('gate-on')) {
+    html.classList.toggle('gate-on', on);
+    if (on && !touch && !known()) pass.focus({ preventScroll: true });
+    if (!on) pass.blur();
+  }
+  near = clamp(near + (on ? dt / 6 : -dt * 2));
+  held = rolling && s >= OUT_END && !grip ? held + dt : 0;
+  if (held > READ && known()) enter();
+  const f = journey.outside(s, look, clock, rate + fling, stir, clock - tapped, near);
+  if (s > 1.4 && s < LOCK) shed(f, dt, s > WIN_S[5] + 0.4 ? 380 : 210); else nose = null;
+  if (s > was) journey.A.kindle.forEach((k, i) => {
+    if (s > k && s < k + CATCH) light(f, dt, PHOTOS[i], (s - k) / CATCH);
+    if (s > k && s < k + CATCH) world.rim(world.photos[PHOTOS[i]].c[0], f.frames.at(-1).head).forEach((p) => { for (let n = 0; n < 2; n++) mote(V.add(p, puff(0.03)), V.add(puff(0.35), [0, -0.15, 0]), 1, rand(0.5, 1.9)); });
+    if (was < k + CATCH && s >= k + CATCH) pop(PHOTOS[i]);
+  });
+  return f;
+}
+function hall(dt) {
+  const was = u;
+  u += dt * (!hallIn ? clamp((0.4 - u) * 6) : rush ? 4.5 : 1);                       // the spear strains at its brackets while the room is still loading
+  if (u > WAKE && html.classList.contains('waking')) html.classList.remove('waking');
+  if (u > FREE && !html.classList.contains('open')) html.classList.add('open');
+  if (u > WRITE[1] - 0.3 && !html.classList.contains('named')) html.classList.add('named');
+  const goal = html.classList.contains('open') ? scrolled() : 0;
+  q += (goal - q) * (1 - Math.exp(-dt * 10));
+  arrive(smooth(q, 1.76, 1.95));
+  const f = journey.inside(u, q, look, clock, near), A = journey.A;
+  if (u < WAKE) drip(dt, 30 + 330 * (u / WAKE) ** 3, loosen);
+  else if (u < WRITE[0] - 0.15) shed(f, dt, 420);
+  if (was < WAKE && u >= WAKE) breakFree();
+  if (was < SILL - 0.05 && u >= SILL - 0.05) burst();
+  if (f.nib) drip(dt, 130, () => world.emit(f.nib, [rand(-0.4, 0.4), rand(-0.5, 0.15), rand(-0.25, 0.8)], { life: rand(0.45, 1.2), size: rand(0.003, 0.006), grav: 2.8, floor: 0.2 }));
+  const x = Math.min(2.3, 0.80 * A.name.d * A.th);
+  if (u > WRITE[1] + 0.1 && u < WRITE[1] + 1.7 && q < 0.3) drip(dt, 360, () => fountain(Math.random() < 0.5 ? -x : x, A.name.y, 6.2));
+  if (sent) {
+    clear = Math.min(1, clear + dt / 1.1);
+    const k = smooth(clear) * smooth(q, 0.35, 0.95) * (1 - smooth(q, 1.06, 1.35));
+    f.blur *= 1 - k; f.exposure *= 1 + 0.75 * k;
+  }
+  if (cheer > 0) {
+    cheer -= dt;
+    if (q > 0.5 && q < 1.4) drip(dt, 420, () => fountain((Math.random() < 0.5 ? -1 : 1) * Math.min(1.7, 4.6 * A.th), 12.4 + 5.2, 7));
+  }
+  return f;
+}
+let arrived = 0;                                                    // when and where wait until the sky is behind them
+function arrive(k) { if (Math.abs(k - arrived) > 0.01 || (k !== arrived && k % 1 === 0)) { arrived = k; $('#venue').style.setProperty('--arrived', k.toFixed(2)); } }
+function scrolled() {
+  const h = safeH(), y = scrollY;
+  return clamp(y / Math.max(1, $('#rsvp').offsetTop - h * 0.05)) + clamp((y + h - $('#venue').offsetTop) / (h * 0.96));
+}
+
+let last = 0, skipped = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const raw = (now - last) / 1000;
+  last = now;
+  if (flat || document.hidden || raw <= 0) return;
+  // behind the form everything is out of focus, so a third of the frames is plenty
+  if (stage === 'hall' && !sent && q > 0.96 && q < 1.04 && skipped < 2) { skipped++; return; }
+  const dt = Math.min(raw * (skipped + 1), 0.05);
+  clock += dt;
+  for (const i of [0, 1]) {
+    const sway = touch ? 0.35 * Math.sin(clock * (0.45 + i * 0.17)) : 0;
+    look[i] += (clamp(aim[i] + tilt[i] + sway, -1.2, 1.2) - look[i]) * (1 - Math.exp(-dt * 3.5));
+    if (touch && !grip) aim[i] *= Math.exp(-dt * 1.5);
+  }
+  if (!manual) S = stage === 'hall' ? hall(dt) : walk(dt);
+  else S = manual();
+  while (trail.length && clock - trail[trail.length - 1].t > 0.42) trail.pop();
+  if (trail.length > 2) S.wakes.push({ pts: trail.map((t) => t.p), s: trail.map((t) => Math.max(0, 1 - (clock - t.t) / 0.42)), width: 0.017 * trail[0].d, gain: 1.7 });
+  world.stepSparks(dt);
+  world.draw(S);
+  if (!skipped) tune(raw);
+  skipped = 0;
+}
+
+// Drop resolution on phones that can't keep up; put it back if that turns out not to be the reason.
+const pace = { avg: 1 / 60, n: 0, before: 0, done: false };
+function tune(raw) {
+  if (pace.done || raw > 0.25 || !rolling) return;
+  pace.avg = mix(pace.avg, raw, 0.06);
+  if (++pace.n < 50) return;
+  pace.n = 0;
+  if (pace.before && pace.avg > pace.before * 0.9) { world.quality /= 0.8; pace.done = true; return; }
+  pace.before = 0;
+  if (pace.avg > 1 / 45) {
+    if (world.quality < 0.55) { pace.done = true; return; }
+    pace.before = pace.avg;
+    world.quality *= 0.8;
+  }
+}
+
+/* ── Screen size and the on-screen keyboard ────────── */
+let shape = '';
+function fit() {
+  const now = [innerWidth, safeH(), canvas.clientHeight].join();
+  if (!world || now === shape) return;
+  shape = now;
+  world.resize(true);
+  journey.layout(world.aspect);
+}
+let later;
+addEventListener('resize', () => { clearTimeout(later); later = setTimeout(fit, 120); });
+const vv = window.visualViewport;
+const keys = () => street.style.setProperty('--keys', Math.max(0, Math.round(safeH() - vv.offsetTop - vv.height)) + 'px');
+if (vv) { vv.addEventListener('resize', keys); vv.addEventListener('scroll', keys); }
+
+/* ── Without WebGL: stills of the same two places ──── */
+function goFlat(why) {
+  if (flat) return;
+  if (why) console.warn('Showing stills instead of the live scene.', why);
+  flat = true;
+  html.classList.remove('waking');
+  html.classList.add('flat', 'live');
+  if (stage === 'boot') toStreet();
+  if (stage === 'street') html.classList.add('gate-on');
+  else html.classList.add('open', 'named');
+  if (stage === 'street' && known()) wait(3000).then(enter);
+}
+
+// the first frames are slow while the phone warms up; wait for a few good ones in a row
+async function steady() {
+  const end = performance.now() + 1500;
+  for (let last = performance.now(), good = 0; good < 5 && last < end;) {
+    await new Promise(requestAnimationFrame);
+    const now = performance.now();
+    good = now - last < 40 ? good + 1 : 0;
+    last = now;
+  }
+}
+
+/* ── Go ────────────────────────────────────────────── */
+setupRsvp({
+  passcode: () => typed,
+  onStep(card) {
+    const top = card.getBoundingClientRect().top;
+    if (top < 0 || top > innerHeight * 0.6) scrollBy({ top: top - 20, behavior: calm ? 'auto' : 'smooth' });
+  },
+  onDone(yes) {
+    sent = true;
+    if (yes && !calm && !flat) cheer = 6;
+    $('#rsvp').classList.add('sent');
+    scrollTo({ top: $('#rsvp').offsetTop, behavior: calm ? 'auto' : 'smooth' });
+  },
+});
+
+(async () => {
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  boot.style.setProperty('--w', (mix(0.40, 0.74, clamp((1.05 - innerWidth / safeH()) / 0.55)) * 100).toFixed(2) + 'vw');
+  world = await createWorld(canvas, { mobile: touch || innerWidth < 760, safe: safeH, onProgress: (p) => boot.style.setProperty('--p', p.toFixed(3)) });
+  if (!world) return goFlat('no WebGL2');
+  world.lost.then(() => goFlat('context lost'));
+  journey = createJourney(world);
+  await world.ready;
+  journey.setNames(await world.namesData);
+  fit();
+  world.hallReady.then(() => {
+    world.warm(journey.inside(3.2, 0, look, clock));                // compile the room's draw calls before the doors need them
+    hallIn = true;
+  }).catch(goFlat);
+  html.classList.add('warm');                                       // paint every panel once while the loading screen still covers it
+  await wait(140);
+  html.classList.remove('warm');
+  toStreet();
+  requestAnimationFrame(frame);
+  await steady();
+  html.classList.add('live');
+  await wait(calm ? 0 : 350);
+  rolling = true;
+})().catch(goFlat);
+
+if (location.hash === '#dbg') {
+  window.__dbg = {
+    get state() { return { stage, s, u, q, rate, hallIn, quality: world?.quality, size: world?.size, fps: 1 / pace.avg, flat }; },
+    street: (at) => { stage = 'street'; manual = () => journey.outside(at, look, clock, 0); html.classList.toggle('gate-on', at > LOCK + 0.4); },
+    hall: (at) => { if (stage !== 'hall') enter(); u = at; manual = () => { q = html.classList.contains('open') ? scrolled() : 0; return journey.inside(at, q, look, clock); }; html.classList.toggle('waking', at <= WAKE); html.classList.toggle('open', at > FREE); html.classList.toggle('named', at > WRITE[1] - 0.3); },
+    at: { LOCK, OUT_END, WRITE, IN_END, WIN_S, DOORS, FREE }, play: () => { manual = false; }, seek: (at) => { s = at; }, get world() { return world; }, get S() { return S; },
+  };
+}
+return {  };
+})();
+</script>
 </body>
 </html>
