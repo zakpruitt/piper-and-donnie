@@ -18,7 +18,7 @@ float lit(vec3 w){
   float d=mix(uFront,uWave.x,own)-w.x;
   float a=smoothstep(-1.1,1.3,d)*(1.+.4*exp(-max(d,0.)*.35));
   float r=uWave.y-distance(w.xz,vec2(0.,8.3));
-  return max(a,smoothstep(0.,2.6,r)*(1.+.7*exp(-max(r,0.)*.3)));
+  return max(a,smoothstep(0.,2.2,r)*(1.+2.2*exp(-max(r,0.)*.42)));
 }
 `;
 
@@ -272,7 +272,7 @@ void main(){
   c*=mix(1.,e.x*e.y,uShade);
   if(uOn<1.){ // the spear's light runs across it: bright edge, hot just behind, then the picture as it is
     vec2 p=vW.xz;float k=uOn*1.45-distance(p,uFrom.xy)/uFrom.z-.10*vn(p*5.+uTime*.7)-.06*vn(p*17.-uTime),go=smoothstep(0.,.05,uOn)*(1.-smoothstep(.72,1.,uOn));
-    vec2 g=p*64.;float gold=(exp(-k*k*420.)*.55+exp(-k*k*90.)*6.5*pow(h21(floor(g)+floor(uTime*18.)),22.)*smoothstep(.5,.12,length(fract(g)-.5)))*go;
+    vec2 g=p*64.;vec2 n=floor(g);float gold=(exp(-k*k*420.)*.6+exp(-k*k*70.)*9.*pow(h21(n+floor(uTime*18.)),20.)*smoothstep(.26,.04,length(fract(g)-.26-.48*h22(n+3.1))))*go;
     c=c*mix(vec3(.010,.015,.027),vec3(1.+1.3*exp(-max(k,0.)*8.)*go),smoothstep(0.,.15,k))+vec3(1.,.55,.18)*gold;
   }
   o=vec4(fog(c,vW,uEye),1.);
@@ -298,7 +298,7 @@ out vec3 vW,vN,vL;out float vP;
 void main(){vL=aP;vec4 w=uM*vec4((aP-vec3(.5,0.,0.))*uK,1.);vW=w.xyz;vN=mat3(uM)*aN.xyz;vP=aN.w*127.;gl_Position=uVP*w;}`,
   fs: `
 in vec3 vW,vN,vL;in float vP;out vec4 o;
-uniform vec3 uEye;uniform float uGlow,uTime,uAmb,uClip,uRise;
+uniform vec3 uEye;uniform float uGlow,uTime,uAmb,uClip,uRise,uBand;
 vec3 env(vec3 r){
   vec3 c=mix(vec3(.035,.026,.022),vec3(.020,.030,.062),smoothstep(-.4,.7,r.z));
   c+=vec3(1.,.62,.30)*(1.5*pow(max(dot(r,normalize(vec3(-.4,-.6,.70))),0.),18.)+.9*pow(max(dot(r,normalize(vec3(.75,-.35,.45))),0.),30.)+.5*pow(max(dot(r,normalize(vec3(.1,.9,.4))),0.),10.));
@@ -317,8 +317,9 @@ void main(){
   if(vP>2.5)c*=vec3(.55,.34,.24)*(1.+.3*sin(vL.x*2600.));
   float tip=smoothstep(.45,.0,vL.x);
   float rim=pow(1.-max(dot(N,V),0.),1.6);
-  c+=vec3(1.,.47,.13)*uGlow*(.06+1.1*f+tip*(vP<.5?1.:.4)*(.10+1.15*rim));
-  c+=vec3(1.,.75,.4)*uGlow*.9*smoothstep(.05,0.,abs(vL.x-uRise));
+  float flow=pow(.5+.5*sin(vL.x*26.+uTime*13.),6.)*smoothstep(.95,.3,vL.x);
+  c+=vec3(1.,.47,.13)*uGlow*(.06+1.1*f+tip*(vP<.5?1.:.4)*(.14+1.5*rim)+.55*flow*(.25+rim));
+  float b=vL.x-uRise;c+=vec3(1.,.66,.28)*uBand*(exp(-b*b*900.)*2.6+.7*exp(-max(b,0.)*9.)*step(0.,b));
   o=vec4(c,1.);
 }`,
 };
@@ -342,14 +343,24 @@ void main(){
   vec3 c=mix(vec3(1.,.50,.15),vec3(1.,.80,.50),smoothstep(.24,.04,s)*.85+hot*.5)*core*(1.9+9.*hot)+uCol*(exp(-s*3.4)*.95*(1.+3.*hot)+exp(-s*s*6.)*.16)*(1.-s);
   o=vec4(c*hum*uGain,1.);
 }`,
+  // light racing round a window: a hot head, a long tail, and a glow that stays a moment
+  trace: `
+in vec3 vS;in vec3 vW;out vec4 o;uniform float uHead,uTime,uGain,uStay,uClip;uniform vec3 uCol;${HASH}
+void main(){
+  float d=uHead-vS.y;if(d<0.||vW.z<uClip)discard;
+  float s=min(length(vS.xz),1.)/mix(.25,1.,smoothstep(0.,.5,d));if(s>1.)discard;
+  float near=exp(-d*1.7)*uGain,bead=pow(vn(vec2(vS.y*7.,uTime*5.)),3.)*uStay;
+  o=vec4((mix(uCol,vec3(1.,.78,.42),.7)*smoothstep(.30,.02,s)*(8.*near+.22*uStay+2.6*bead)+uCol*exp(-s*s*7.)*(1.7*near+.10*uStay+.5*bead))*(1.-s*s),1.);
+}`,
   wake: `
-in vec3 vS;in vec3 vW;out vec4 o;uniform float uTime,uGain,uClip;uniform vec3 uCol;${HASH}
+in vec3 vS;in vec3 vW;out vec4 o;uniform float uTime,uGain,uClip,uCore,uSeed;uniform vec3 uCol;${HASH}
 void main(){
   if(vW.z<uClip)discard;
-  float s=abs(vS.x),a=vS.y;
-  float str=.55+.45*vn(vec2(vS.x*7.,a*9.-uTime*7.));
-  float c=exp(-s*s*9.)*a*a*str+smoothstep(.16,.0,s)*a*a*a*1.5;
-  o=vec4(mix(uCol,vec3(1.,.8,.5),a*a*.5)*c*uGain*(1.-s*s),1.);
+  float s=abs(vS.x),a=vS.y,edge=1.-s*s;
+  float flow=vn(vec2(vS.x*2.5+uSeed*9.,a*8.-uTime*6.)),bead=pow(vn(vec2(uSeed*31.,a*15.-uTime*9.)),4.);
+  vec3 haze=uCol*exp(-s*s*5.)*a*(.35+.9*flow);
+  vec3 wisp=mix(uCol,vec3(1.,.80,.46),.75)*smoothstep(.30,.02,s)*a*a*(1.1+11.*bead)+uCol*exp(-s*s*7.)*a*a*(.35+1.8*bead);
+  o=vec4(mix(haze,wisp,uCore)*uGain*edge,1.);
 }`,
 };
 
@@ -370,6 +381,18 @@ gl_Position=q;}`,
   fs: `
 in vec2 vP;in vec4 vC;out vec4 o;
 void main(){float x=max(abs(vP.x)-vC.a,0.);float d=length(vec2(x,vP.y));float a=max(0.,1.-d);o=vec4(vC.rgb*a*a,1.);}`,
+};
+
+// ── a glint: a hot point with a soft halo and four fine rays ──
+export const flare = {
+  vs: `uniform mat4 uVP;uniform vec3 uP,uR,uU;uniform vec2 uTurn;out vec2 vP,vQ;
+void main(){vP=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;vQ=vec2(vP.x*uTurn.x-vP.y*uTurn.y,vP.x*uTurn.y+vP.y*uTurn.x);gl_Position=uVP*vec4(uP+uR*vP.x+uU*vP.y,1.);}`,
+  fs: `
+in vec2 vP,vQ;out vec4 o;uniform float uGain,uRay,uRing;   // uRing: a shockwave this far out, instead of a point
+void main(){float r=length(vP);if(r>1.)discard;float c;
+if(uRing>0.){float d=r-uRing;c=(exp(-d*d*11000.)+.14*exp(-d*d*240.)*step(d,0.))*(1.-r);}
+else{vec2 q=abs(vQ);c=(.010/(r*r+.0040)+.34*exp(-r*r*12.)+uRay*(exp(-q.y*60.-q.x*5.5)+exp(-q.x*60.-q.y*5.5)))*(1.-r)*(1.-r);}
+o=vec4(mix(vec3(1.,.44,.11),vec3(1.,.74,.40),min(c*.5,1.))*c*uGain,1.);}`,
 };
 
 // ── wine glasses, drawn as rims of light ──

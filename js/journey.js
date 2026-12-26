@@ -6,20 +6,26 @@ import { V, M, clamp, mix, seg, smooth, ease, curve } from './gl.js';
 import { PHOTOS } from './world.js';
 
 const WIN_X = [-20.2, -16.9, -13.6, -10.3, -7.0, -3.7];
-const BEAT = 1.6, PACE = 3.3 / BEAT;                // from one window to the next: seconds, metres a second
+const BEAT = 1.05, PACE = 3.3 / BEAT;               // from one window to the next: seconds, metres a second
 export const WIN_S = WIN_X.map((_, i) => 4.6 + i * BEAT);
-export const LOCK = 15;                             // home above the sign
+const PASS = WIN_S[5];
+export const LOCK = PASS + 2.2;                     // slams home above the sign
 export const OUT_END = LOCK + 1;
-export const DOORS = 1.42;                          // seconds after the password that they swing open
-const SILL = 1.85;                                  // and that the spear goes through
-export const WRITE = [4, 6.7];                      // seconds spent writing their names
-export const FREE = 5.9;                            // the page can scroll
-export const IN_END = 8;
+const LOOSE = LOCK - 0.95;                          // where it stops climbing and starts to whirl
+export const CATCH = 0.44;                          // how long a picture takes to light up
+const STIR = 0.55;                                  // seconds after the password that the light in it reaches the tip
+export const WAKE = 0.95;                           // that it tears itself off the wall
+export const DOORS = 1.85;                          // that the doors swing open
+export const SILL = 2.28;                           // and that it goes through them
+export const WRITE = [4.3, 7];                       // seconds spent writing their names
+export const FREE = 6.2;                            // the page can scroll
+export const IN_END = 8.3;
 const SIGN = [0, -0.25, 8.42], HUNG = 4.35;         // on its brackets, and how long it is there
+const HOVER = [0, -2.8, 8.7];                       // where it draws back for the blow
 const START_X = -66, LANE = -8.4;
 const SPEAR = 3.2;
+const FRAME = 4.2;                                  // how far light runs to get round a window
 const WALL = 27;                                    // end of the hall
-const PASS = WIN_S[5];
 
 // quaternion helpers (x, y, z, w) just for the spear
 const Q = {
@@ -39,6 +45,8 @@ const Q = {
     const o = Math.acos(d), s = Math.sin(o), p = Math.sin((1 - t) * o) / s, q = Math.sin(t * o) / s;
     return a.map((v, i) => v * p + b[i] * q);
   },
+  // `q`, then swung by `a` in the plane of the wall (up at the tip end when it points left)
+  swing([x, y, z, w], a) { const s = Math.sin(a / 2), c = Math.cos(a / 2); return [c * x + s * z, c * y + s * w, c * z - s * x, c * w - s * y]; },
   axes([x, y, z, w]) {
     return [[1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)], [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)]];
   },
@@ -89,8 +97,8 @@ function route(points, from) {
       way.place = (g) => { let a = 0, b = N; while (b - a > 1) { const m = (a + b) >> 1; if (G[m] <= g) a = m; else b = m; } return (a + clamp((g - G[a]) / (G[b] - G[a] || 1))) * step; };
       return way;
     },
-    // how far it has to roll at `x` for the wings to stand upright
-    upright(x) { const d = T[find(x)[0]], w = wing(x), a = Math.atan2(V.dot(V.cross(d, w), [0, 0, 1]), w[2]); return a < 0 ? a + 2 * Math.PI : a; },
+    // how far it has to roll at `x` to lie flat to the street
+    flat(x) { const d = T[find(x)[0]], w = wing(x), to = V.cross([0, 1, 0], d); return Math.atan2(V.dot(V.cross(d, w), to), V.dot(w, to)); },
   };
   let G;
   return way;
@@ -101,12 +109,12 @@ export function createJourney(world) {
   let raw = null, pen = null;
 
   const S = {
-    cam: { eye: [0, 0, 0], look: [0, 1, 0], roll: 0, fov: 1, shift: 0 }, spear: { show: 1, glow: 0, amb: 1, len: SPEAR, m: M.id(), a: [0, 0, 0], b: [1, 0, 0], light: [0, 0, 0] },
+    cam: { eye: [0, 0, 0], look: [0, 1, 0], roll: 0, fov: 1, shift: 0 }, spear: { show: 1, glow: 0, amb: 1, rise: -9, band: 0, len: SPEAR, m: M.id(), a: [0, 0, 0], b: [1, 0, 0], light: [0, 0, 0] },
     wave: [-200, 0, -10], front: -200, door: 0, photo: {}, picture: 0, names: 0, namesM: M.id(), nameWidth: 0.05, nameGain: 1, nameLight: [0, 0, 0, 0],
     moon: [1.7, 1.8, 2.1], lamp: [1.12, 1.0, 0.92], moonIn: [0.9, 0.95, 1.1], lampIn: [1.55, 1.38, 1.22], bulbs: 1, bulbsIn: 1,
     fog: [0.0068, 0.0078, 0.0125, 0.0105], fogIn: [0.010, 0.007, 0.005, 0.010], wet: 1, cityGlow: 0.6,
     moonDir: [0, 1, 0], archDir: [1, 0, 0], arch: 0, mirror: 0, exposure: 1.5, bloom: 0.034, blur: 0, speed: 0, pan: [0, 0],
-    vignette: 0.55, fade: 1, sat: 1.10, inside: 0, sky: true, town: true, showExt: true, showHall: false, wakes: [], time: 0,
+    vignette: 0.55, fade: 1, sat: 1.10, inside: 0, sky: true, town: true, showExt: true, showHall: false, wakes: [], flares: [], frames: [], time: 0,
   };
 
   // How far to slide the picture so `z0` (at a plane `h` metres tall in view) sits `f` of the way up the screen.
@@ -129,7 +137,7 @@ export function createJourney(world) {
     A = { asp, tall, vf, tv, th, track, trackFov, runW, poster, pz, pshift, hero, hz, hshift, last, introD, introW, moon, heroY: WALL - hero };
 
     // ── camera, outside ──
-    const wx = WIN_S.map((t, i) => [t, WIN_X[i], PACE * 0.72]), w0 = WIN_S[0], w5 = PASS;      // lingers a little on each picture
+    const wx = WIN_S.map((t, i) => [t, WIN_X[i], PACE * 0.14]), w0 = WIN_S[0], w5 = PASS;      // lingers on each picture; the spear doesn't
     A.ox = curve([[0, START_X, 0], [0.85, START_X + 0.4, 0.6], [1.5, -60.5], [2.4, -45.5], [3.3, -30], [w0 - 0.8, -23.3], ...wx, [w5 + 0.55, -2.0], [w5 + 1.05, mix(-0.75, -0.1, tall)], [LOCK - 0.45, 0, 0]]);
     A.oy = curve([[0, LANE, 0], [2.3, LANE, 0], [3.5, -6.6], [w0 - 0.3, -track, 0], [w5 + 0.15, -track, 0], [w5 + 1.1, mix(-track, -poster, 0.60)], [LOCK - 0.3, -poster + 0.25], [LOCK + 0.6, -poster, 0]]);
     A.oz = curve([[0, 1.5, 0], [0.9, 1.42], [1.7, 0.95, 0], [2.9, 1.25], [w0 - 0.4, 1.75, 0], [w5 + 0.15, 1.75, 0], [LOCK - 0.7, 2.2, 0], [LOCK + 0.5, pz, 0]]);
@@ -138,13 +146,15 @@ export function createJourney(world) {
     A.opit = curve([[0, 0, 0], [1.0, 0.03], [2.4, mix(0.05, 0.13, tall), 0], [4.2, 0, 0], [OUT_END, 0, 0]]);
     A.oroll = curve([[0, 0, 0], [2.7, 0, 0], [3.5, -0.085, 0], [4.4, 0, 0], [w5 + 0.3, 0, 0], [w5 + 1.05, 0.03, 0], [LOCK - 0.05, 0, 0]]);
     A.ofov = curve([[0, 0, 0], [0.9, 0], [1.9, 0.22, 0], [3.0, 0.17], [w0 - 0.3, trackFov, 0], [w5 + 0.15, trackFov, 0], [LOCK - 0.6, 0, 0]]);
-    A.oshift = curve([[0, 0, 0], [w5 + 0.15, 0, 0], [LOCK - 0.3, pshift], [LOCK + 0.4, pshift, 0]]);
+    // looks up with the spear so the whole whirl is in the picture, and drops back with it as it lands
+    const up = pshift - Math.max(0, (HOVER[2] + HUNG / 2 + 0.2 - pz) / (poster + HOVER[1]) / tv + pshift - 0.94);
+    A.oshift = curve([[0, 0, 0], [w5 + 0.15, 0, 0], [LOOSE, up], [LOCK - 0.16, up, 0], [LOCK + 0.22, pshift, 0]]);
 
     // ── camera, inside ──
-    A.iy = curve([[0, -poster, 0], [1.0, -poster + 0.2, 0.9], [1.55, -poster + 2.4], [2.0, mix(-poster, 0, 0.60)], [2.4, -0.8], [3.05, 7.4], [4.0, 14.2], [5.2, A.heroY - 1.8], [7.0, A.heroY, 0]]);
-    A.iz = curve([[0, pz, 0], [1.4, pz], [2.35, 1.62, 0], [3.15, 1.80, 0], [4.9, hz, 0], [7.7, hz, 0]]);
-    A.ishift = curve([[0, pshift, 0], [1.1, pshift, 0], [2.1, -0.02], [2.85, 0, 0], [5.1, hshift * 0.8], [7.0, hshift, 0]]);
-    A.ifov = curve([[0, 0, 0], [1.25, 0], [2.15, 0.16, 0], [3.05, 0.13], [4.5, 0, 0], [7.7, 0, 0]]);
+    A.iy = curve([[0, -poster, 0], [1.4, -poster + 0.2, 0.9], [1.95, -poster + 2.4], [2.4, mix(-poster, 0, 0.60)], [2.8, -0.8], [3.4, 7.4], [4.3, 14.2], [5.5, A.heroY - 1.8], [7.3, A.heroY, 0]]);
+    A.iz = curve([[0, pz, 0], [1.7, pz], [2.65, 1.62, 0], [3.45, 1.80, 0], [5.2, hz, 0], [8.0, hz, 0]]);
+    A.ishift = curve([[0, pshift, 0], [0.85, pshift - mix(0.36, 0.08, tall), 0], [2.4, -0.02], [3.15, 0, 0], [5.4, hshift * 0.8], [7.3, hshift, 0]]);
+    A.ifov = curve([[0, 0, 0], [0.85, mix(-0.28, -0.15, tall), 0], [2.45, 0.16, 0], [3.35, 0.13], [4.8, 0, 0], [8.0, 0, 0]]);
 
     // ── their names: one line of light under the picture ──
     const nd = hero - 1.2;
@@ -207,34 +217,44 @@ export function createJourney(world) {
 
   // ── where the spear flies ── `half` is half the picture's width out where it glides
   function layRoutes(half) {
-    // outside: down the street, past the windows on a slow swell, up and round, and into its brackets from the right
-    const swell = Array.from({ length: 10 }, (_, i) => [-20.6 + i * 1.8, -0.75, 0.78 + 0.05 * Math.sin(i * Math.PI / 2)]);
-    const out = route([[START_X + A.introD - 1.5, LANE, 1.22], [-56.5, LANE + 0.25, 1.72], [-47, -8.5, 2.5], [-38, -6.9, 2.4], [-31.5, -4.4, 2.1], [-27, -2.1, 1.45], [-23.6, -0.95, 0.9],
-      ...swell, [-3.0, -1.05, 1.0], [-1.8, -1.75, 1.75], [-0.4, -2.35, 3.1], [0.95, -2.55, 4.7], [1.95, -2.3, 6.2], [2.3, -1.8, 7.4], [1.95, -1.2, 8.25], [1.0, -0.7, 8.55], [-0.2, -0.5, 8.58], [-2.8, -0.45, 8.58]], 7);
-    const size = Math.min(3.0, 1.62 * half), nose = half * mix(0.44, 0.60, A.tall);       // whole spear in the picture, tip right of the middle
-    const x = (s) => out.mark[7] + WIN_X[0] + PACE * (s - WIN_S[0]) + nose - size / 2 - swell[0][0], top = out.len - 2.8;
-    out.fit(curve([[0, SPEAR, 0], [out.mark[5], SPEAR, 0], [x(4.3), size, 0], [x(PASS + 0.3), size, 0], [top - 1.5, HUNG, 0]]));
-    const a = out.flown(x(3.9)), b = out.flown(x(PASS + 0.15)), h = out.flown(top) - b, flight = curve([
-      [0.95, 0, 2], [1.25, (a - 9.5) * 0.20], [1.65, (a - 9.5) * 0.63], [2.15, a - 9.5], [2.6, a - 5.1], [3.2, a - 2.1], [3.9, a, PACE],
-      [PASS + 0.15, b, PACE], [PASS + 0.75, b + h * 0.17], [PASS + 1.4, b + h * 0.62], [PASS + 1.9, b + h * 0.91], [LOCK - 0.02, b + h, 0]]);
+    // outside: down the street, past the windows like a swallow (under each sill, up between them), then up the front of the building
+    const step = 0.825, swell = Array.from({ length: 25 }, (_, i) => { const a = (i - 3) * Math.PI / 2, k = Math.min(1, (i + 1) / 3) * Math.cos(a); return [WIN_X[0] + (i - 3) * step, -0.78 + 0.12 * k, 1.02 - 0.24 * k]; });
+    const out = route([[START_X + A.introD - 1.5, LANE, 1.22], [-56.5, LANE + 0.25, 1.72], [-47, -8.5, 2.5], [-38, -6.9, 2.4], [-31.5, -4.4, 2.1], [-27, -2.1, 1.45],
+      ...swell, [-1.85, -1.25, 1.95], [-0.8, -1.95, 3.4], [0.1, -2.4, 5.0], [0.62, -2.6, 6.6], [0.75, -2.6, 8.2], [0.75, -2.6, 9.8]], 9);
+    const size = Math.min(3.0, 1.62 * half), nose = half * mix(0.44, 0.60, A.tall), top = out.mark[34] - 0.9;       // whole spear in the picture, tip right of the middle
+    const place = (x) => { const i = clamp((x - swell[0][0]) / step, 0, 25.9), j = Math.floor(i); return mix(out.mark[6 + j], out.mark[7 + j], i - j); };
+    const x = (s) => place(WIN_X[0] + PACE * (s - WIN_S[0]) + nose - size / 2);
+    out.fit(curve([[0, SPEAR, 0], [out.mark[5], SPEAR, 0], [x(4.3), size, 0], [x(PASS + 0.3), size, 0], [top, HUNG, 0]]));
+    const a = out.flown(x(3.95)), b = out.flown(x(PASS + 0.15)), pace = (b - a) / (PASS + 0.15 - 3.95), flight = curve([
+      [0.95, 0, 2], [1.25, (a - 10.4) * 0.20], [1.65, (a - 10.4) * 0.63], [2.15, a - 10.4], [2.6, a - 6.1], [3.2, a - 2.75], [3.95, a, pace], [PASS + 0.15, b, pace], [LOOSE, out.flown(top), 6]]);
     A.out = out;
     A.along = (s) => out.place(flight(s));
-    const turns = 4 * Math.PI;
-    A.roll = curve([[0.95, 0.9, 7.5], [2.6, 10.4], [3.9, turns, 0], [PASS + 0.4, turns, 0], [LOCK - 0.35, turns + out.upright(top), 0]]);
-    A.kindle = WIN_S.map((s) => s - (0.72 + nose * A.track / (A.track - 0.75)) / PACE);     // when the tip reaches the edge of each picture
+    // half a turn from one window to the next, broadside at each
+    const turns = 4 * Math.PI, last = turns + 5 * Math.PI, full = 2 * Math.PI;
+    A.roll = curve([[0.95, 0.9, 7.5], [2.6, 10.4], ...WIN_S.map((t, i) => [t, turns + i * Math.PI, 0.7]), [LOOSE, last + (((out.flat(top) - last) % full) + full) % full, 0]]);
+    // when the tip, as the camera sees it, reaches the edge of each window
+    A.kindle = WIN_X.map((w, i) => { for (let s = WIN_S[i] - 1.2; ; s += 0.01) { const o = out.ride(A.along(s)), tip = V.mad(o.c, Q.axes(o.q)[0], -o.len / 2), eye = A.ox(s); if (s > WIN_S[i] || eye + (tip[0] - eye) * A.track / (A.track + tip[1]) > w - 0.8) return s; } });
 
-    // inside: off the brackets, down in one sweep, level through the doors, and a slow weave up the room
+    // over the sign it lets go of the line: whirls round, draws back, and slams into its brackets
+    const from = out.ride(top, A.roll(LOOSE)), way = V.mul(V.sub(from.c, out.ride(A.along(LOOSE - 0.01)).c), 100), d = V.mul(Q.axes(from.q)[0], -1), back = LOCK - 0.17;
+    A.whirl = {
+      x: curve([[LOOSE, from.c[0], way[0]], [back, HOVER[0], 0], [LOCK, SIGN[0], 0]]), y: curve([[LOOSE, from.c[1], way[1]], [back, HOVER[1], -0.5], [LOCK, SIGN[1], 30]]), z: curve([[LOOSE, from.c[2], way[2]], [back, HOVER[2], 0], [LOCK, SIGN[2], -4]]),
+      turn: curve([[LOOSE, Math.atan2(d[2], d[0]), 1.5], [back, 3 * Math.PI + 0.2, 0], [LOCK, 3 * Math.PI, -2.4]]), lean: d[1] / Math.hypot(d[0], d[2]),
+    };
+
+    // inside: off the wall, down in one sweep, level through the doors, and a slow weave up the room
     const into = route([[2.6, -0.25, 8.42], [0, -0.25, 8.42], [-1.45, -0.40, 8.44], [-2.35, -1.05, 7.75], [-2.3, -2.2, 6.25], [-1.6, -3.3, 4.45], [-0.75, -3.8, 2.95], [-0.16, -2.9, 2.0], [0, -1.1, 1.66], [0.05, 3, 1.72], [0.5, 9.5, 2.1], [-0.45, 17, 2.3], [0, 23, 2.25], [0, 25.2, 2.2]], 1);
     const off = into.mark[1], sill = into.mark[8];
     into.fit(curve([[off, HUNG, 0], [off + 6, SPEAR, 0]]));
     // gathers speed evenly all the way down and up the room, and stops at the picture
-    const t0 = 0.12, t2 = 3.5, f0 = into.flown(off), f1 = into.flown(sill), f2 = into.flown(into.len), v = 2 * (f1 - f0) / (SILL - t0), v2 = 2 * (f2 - 3.4 - f1) / (t2 - SILL) - v;
+    const t0 = WAKE - 0.06, t2 = 3.8, f0 = into.flown(off), f1 = into.flown(sill), f2 = into.flown(into.len), v = 2 * (f1 - f0) / (SILL - t0), v2 = 2 * (f2 - 3.4 - f1) / (t2 - SILL) - v;
     const fall = curve([[t0, f0, 0], [mix(t0, SILL, 0.5), mix(f0, f1, 0.25), v / 2], [SILL, f1, v], [t2, f2 - 3.4, v2], [t2 + 0.45, f2, 0]]);
     A.into = into;
     A.down = (u) => into.place(fall(u));
   }
 
   // ── the spear, outside ──
+  const LAMP = [1.12, 1.0, 0.92], power = (k) => { S.lamp = LAMP.map((v) => v * k); S.bulbs = k; };
   const street = curve([[0.95, START_X + 4, 8], [1.25, -50], [1.55, -24], [1.95, 25], [2.35, 90], [2.7, 130, 0]]);      // street lamps catch in a line and run on to the Arch
   function spearOut(s) {
     if (s < 0.95) {                                               // turns from the loading pose to point down the street
@@ -245,22 +265,32 @@ export function createJourney(world) {
         q: aim([Math.cos(a), Math.sin(a), 0.05 * t], V.norm([-Math.sin(a) * Math.sin(roll), Math.cos(a) * Math.sin(roll), Math.cos(roll)])),
       };
     }
-    const gliding = smooth(s, 3.4, 4.4) * (1 - smooth(s, PASS, PASS + 0.8)), o = A.out.ride(A.along(s), A.roll(s) + 0.30 * Math.sin(s * 1.15) * gliding);
-    o.glow = 1 + 0.55 * A.kindle.reduce((g, k) => g + (s > k ? Math.exp(-(s - k) * 3.2) * smooth(s, k, k + 0.12) : 0), 0);     // flares as it lights each picture
-    const home = smooth(s, LOCK - 0.40, LOCK), k = s - LOCK;
-    if (home > 0) { o.c = V.mix(o.c, SIGN, home); o.q = Q.slerp(o.q, LEFT, home); }
-    if (k > 0) { o.len = HUNG; o.glow = 0.16 + 0.84 * Math.exp(-k * 2.4); }
-    return o;
+    if (s < LOOSE) {
+      const o = A.out.ride(A.along(s), A.roll(s));
+      o.glow = 1 + 0.8 * A.kindle.reduce((g, k) => g + (s > k ? Math.exp(-(s - k) * 4) * smooth(s, k, k + 0.10) : 0), 0);     // flares as it lights each picture
+      return o;
+    }
+    const k = s - LOCK;
+    if (k < 0) {
+      const { x, y, z, turn, lean } = A.whirl, a = turn(s), d = [Math.cos(a), lean * (1 - smooth(s, LOOSE, LOOSE + 0.3)), Math.sin(a)];
+      return { c: [x(s), y(s), z(s)], q: aim(d, V.cross([0, 1, 0], d)), len: HUNG, glow: 1 + 0.5 * smooth(s, LOOSE, LOCK) };
+    }
+    const ring = Math.exp(-k * 7) * Math.sin(k * 78);                       // and it hums like a tuning fork
+    return { c: [SIGN[0], SIGN[1], SIGN[2] + 0.03 * ring], q: Q.swing(LEFT, 0.022 * ring), len: HUNG, glow: 0.15 + 2.3 * Math.exp(-k * 3.2) };
   }
 
   // ── the spear, inside ──
   const HOLD = V.norm([-0.62, 0.42, -0.66]), PEN = aim(HOLD, [0.6, 0.2, -0.45]);        // like a pen in a right hand
-  function spearIn(u) {
+  function spearIn(u, t) {
     if (u < WRITE[0]) {
-      const spin = Math.max(0, u - SILL + 0.3), o = A.into.ride(A.down(u), 1.7 * spin * spin / (spin + 0.4)), wake = smooth(u, 0, 0.45), hung = 1 - smooth(u, 0.12, 0.6), pen = smooth(u, WRITE[0] - 0.45, WRITE[0]);
-      if (hung > 0) { o.c = V.mix(o.c, SIGN, hung); o.q = Q.slerp(o.q, LEFT, hung); }
-      o.c[2] += 0.07 * wake * (1 - smooth(u, 0.35, 0.9));                                  // lifts clear of the brackets first
-      o.glow = mix(0.16, 1, wake);
+      const spin = Math.max(0, u - SILL + 0.3), gone = u - WAKE, off = smooth(gone, -0.40, 0) * (1 - smooth(gone, 0.05, 0.7)), pen = smooth(u, WRITE[0] - 0.45, WRITE[0]);
+      const o = A.into.ride(A.down(u), 2 * Math.PI * smooth(gone, -0.30, 0.65) + 1.7 * spin * spin / (spin + 0.4)), p = seg(u, 0, WAKE);
+      if (gone < 0.7) {                                                                  // comes alive: rattles harder and harder, wrenches itself off the wall, dips its head
+        const shake = (0.004 + 0.050 * p * p * p) * (1 - smooth(gone, 0, 0.25));
+        o.c = V.add(o.c, [0.10 * off, -0.75 * off, 0.24 * off + 0.7 * shake * Math.sin(t * 71)]);
+        o.q = Q.swing(o.q, -0.16 * off + shake * Math.sin(t * 88));
+      }
+      o.glow = gone < 0 ? mix(0.15, 1.6, p * p) : 1.1 + 1.4 * Math.exp(-gone * 4);
       if (pen > 0) { const w = writer(u); o.c = V.mix(o.c, w.c, pen); o.q = Q.slerp(o.q, w.q, pen); o.len = mix(o.len, w.len, pen); }
       return o;
     }
@@ -281,25 +311,38 @@ export function createJourney(world) {
     sp.light = [2.6 * g, 1.18 * g, 0.36 * g];
     sp.amb = 0.8 + o.glow * 0.25;
   }
-  // what it leaves in the air: a soft wake off the tail, and two threads of light winding round the shaft
-  function trail(way, x, size, speed, t, wound = 1) {
-    const k = clamp(speed / PACE) * 0.8, n = 40, back = Math.min(5, 0.8 + speed * 0.2);
+  // what it leaves in the air: a haze of light around and behind it, and three wisps winding round the shaft
+  const along = (n, f) => Array.from({ length: n }, (_, i) => f(i / (n - 1)));
+  const WISPS = [[3.6, 2.4, 0, 1], [-2.7, -1.7, 2.1, 0.8], [5.2, 3.3, 4.2, 0.62]], BITS = 48, thin = along(BITS, (f) => smooth(f, 0, 0.12) * (1 - f));      // each: twist, spin, start, how wide
+  function trail(way, x, o, speed, t, wound = 1, gain = 1) {
+    const size = o.len, off = V.sub(o.c, way.ride(x, 0, size).c), k = clamp(speed / PACE) * gain, back = Math.min(5, 0.8 + speed * 0.22);
     if (k < 0.02) return;
-    const soft = [], fade = [], s = Array.from({ length: n }, (_, i) => 1 - i / (n - 1));
-    for (let i = 0; i < n; i++) {
-      const p = way.line(x - size * 0.44 - (back * i) / (n - 1));
-      soft.push(p); fade.push(s[i] * smooth(V.len(V.sub(p, S.cam.eye)), 0.5, 2.3));          // gone before it crosses the lens
-    }
-    S.wakes.push({ pts: soft, s: fade, width: 0.05 * size / (1 + speed * 0.04), gain: k });
+    const clear = (p) => smooth(V.len(V.sub(p, S.cam.eye)), 0.5, 2.3);                        // gone before it crosses the lens
+    const haze = along(40, (f) => V.mad(way.line(x + size * 0.40 - (size * 0.9 + back) * f), off, 1 - f));
+    S.wakes.push({ pts: haze, s: haze.map((p, i) => smooth(i / 39, 0, 0.16) * (1 - i / 39) * clear(p)), width: 0.12 * size / (1 + speed * 0.05), gain: 0.55 * k, core: 0 });
     if (wound <= 0) return;
-    const one = [], two = [], from = x + size * 0.36, len = size * 0.9 + back * 0.8;
-    for (let i = 0; i < n; i++) {
-      const f = i / (n - 1), at = from - len * f, c = way.line(at), w = way.wing(at), a = f * len * 4.2 / Math.max(1, speed * 0.16) + t * 2.6, r = size * (0.012 + 0.062 * smooth(f, 0, 0.35) + 0.03 * f);
-      const out = V.add(V.mul(w, r * Math.cos(a)), V.mul(V.cross(V.norm(V.sub(way.line(at + 0.05), c)), w), r * Math.sin(a)));
-      one.push(V.add(c, out)); two.push(V.sub(c, out));
+    const len = size * 0.95 + back * 0.9, slack = 1 / Math.max(1, speed * 0.16), rail = along(BITS, (f) => {
+      const at = x + size * 0.43 - len * f, p = way.line(at), w = way.wing(at);
+      return [V.mad(p, off, 1 - f), w, V.cross(V.norm(V.sub(way.line(at + 0.05), p)), w)];
+    });
+    for (const [twist, spin, phase, wide] of WISPS) {
+      const pts = rail.map(([c, w, b], i) => {
+        const f = i / (BITS - 1), a = f * len * twist * slack - t * spin + phase, r = wide * size ** 0.7 * (0.012 + 0.10 * smooth(f, 0, 0.32) + 0.05 * f) * (1 + 0.3 * Math.sin(f * 9 - t * 3 + phase));
+        return V.mad(V.mad(c, w, r * Math.cos(a)), b, r * Math.sin(a));
+      });
+      S.wakes.push({ pts, s: thin, width: 0.043 * Math.sqrt(size), gain: k * wound, core: 1, seed: phase });
     }
-    for (const pts of [one, two]) S.wakes.push({ pts, s, width: 0.017 * size, gain: k * 1.1 * wound });
   }
+  // the arcs that both ends draw as it whirls
+  function sweep(fly, now, span, gain) {
+    const n = 30, was = along(n, (f) => fly(now - span * f)).map((o) => [o.c, V.mul(Q.axes(o.q)[0], o.len * 0.47)]);
+    for (const side of [-1, 1]) {
+      const pts = was.map(([c, d]) => V.mad(c, d, side));
+      S.wakes.push({ pts, s: pts.map((_, i) => 1 - i / (n - 1)), width: side < 0 ? 0.34 : 0.22, gain: gain * (side < 0 ? 1 : 0.7), core: 0.5 });
+    }
+  }
+  function shock(p, r, gain, k) { if (k > 0 && k < 1) S.flares.push({ p, r, gain: gain * (1 - k) ** 1.6, turn: 0, ray: 0, ring: 0.02 + 0.98 * ease.out(k) }); }
+  function glint(p, r, gain, turn = 0, ray = 1.1) { if (gain > 0.01) S.flares.push({ p, r, gain, turn, ray }); }
 
   const vel = (f, t) => (f(t + 0.02) - f(t - 0.02)) / 0.04;
 
@@ -312,29 +355,45 @@ export function createJourney(world) {
   }
 
   // ── outside ──
-  function outside(s, look, t, rate = 1) {
+  // `stir`: how much the typing has woken it, `since`: seconds since the last letter
+  function outside(s, look, t, rate = 1, stir = 0, since = 9) {
     s = clamp(s, 0, OUT_END);
-    S.time = t; S.wakes = [];
+    S.time = t; S.wakes = []; S.flares = []; S.frames = [];
     const eye = [A.ox(s), A.oy(s), A.oz(s)], yaw = A.oyaw(s);
     const tracking = smooth(s, 3.7, WIN_S[0] - 0.3) * (1 - smooth(s, WIN_S[5] + 0.25, WIN_S[5] + 1.2)), end = smooth(s, LOCK - 1, LOCK + 0.5);
-    const k = s - LOCK;
+    const k = s - LOCK, hit = k > 0 ? Math.exp(-k * 5.5) : 0;                                          // the whole street jumps when it lands
     const calm = 0.006 + 0.012 * smooth(s, 1.2, 2.2) * (1 - smooth(s, 3, 4)), sh = (a, b) => Math.sin(t * a) * Math.sin(t * b);
-    eye[1] += sh(1.3, 0.7) * calm; eye[2] += sh(1.7, 0.9) * calm;
+    eye[1] += sh(1.3, 0.7) * calm; eye[2] += sh(1.7, 0.9) * calm + hit * 0.08 * Math.sin(k * 70);
     const fwd = vel(A.ox, s) * Math.cos(yaw) + vel(A.oy, s) * Math.sin(yaw);
-    lens(eye, yaw, A.opit(s), A.oroll(s), A.ofov(s), A.oshift(s),
+    lens(eye, yaw, A.opit(s) + hit * 0.007 * Math.sin(k * 58), A.oroll(s) + hit * 0.008 * Math.sin(k * 49), A.ofov(s), A.oshift(s),
       look, mix(mix(14, A.track + 0.4, tracking), A.poster, end), mix(0.35, 0.16, tracking) + 0.4 * end, Math.max(0, fwd * rate));
     const slide = vel(A.ox, s) * rate;
     S.pan = [clamp(Math.sign(slide) * Math.max(0, Math.abs(slide) - 1.6 * PACE) * tracking * 0.011 / A.runW, -0.14, 0.14), 0];      // blurs when it's rushed, not at its own pace
 
-    const o = spearOut(s);
-    placeSpear(o, s < 0.95 ? 0.5 : mix(1, 0.42, smooth(s, 2.6, 3.8) * (1 - smooth(s, PASS + 0.2, PASS + 1))));                              // so close to the wall it would drown itself out
-    if (s > 0.95 && s < LOCK) trail(A.out, A.along(s), o.len, vel(A.along, s), t, smooth(s, 2.6, 3.6) * (1 - smooth(s, LOCK - 0.9, LOCK - 0.45)));
+    const o = spearOut(s), rest = smooth(k, 0.55, 1);
+    if (rest > 0) {                                                                          // asleep, just: it breathes, and a glint runs along it now and then
+      o.glow += rest * (0.05 + 0.05 * Math.sin(t * 1.6)) + 0.9 * stir;
+      o.c[2] += 0.02 * stir * Math.sin(t * 71); o.q = Q.swing(o.q, 0.022 * stir * Math.sin(t * 83));
+    }
+    const run = since < 0.45 ? since / 0.4 : rest > 0 ? (t % 4.5) / 0.9 : 9;
+    S.spear.rise = 1.03 - 1.1 * run; S.spear.band = since < 0.45 ? 1.6 : 0.5;
+    placeSpear(o, s < 0.95 ? 0.5 : mix(1, 0.62, smooth(s, 2.6, 3.8) * (1 - smooth(s, PASS + 0.2, PASS + 1))));                              // so close to the wall it would drown itself out
+    if (s > 0.95 && s < LOOSE + 0.1) trail(A.out, A.along(s), o, vel(A.along, s), t, smooth(s, 2.4, 3.2), 1 - smooth(s, LOOSE - 0.15, LOOSE + 0.1));
+    if (s > LOOSE - 0.15 && k < 0.22) sweep(spearOut, s, 0.30, smooth(s, LOOSE - 0.15, LOOSE + 0.1) * (1 - smooth(k, 0, 0.22)));
+    const lit = o.glow - 1;
+    if (s > 0.95 && k < 0) glint(S.spear.a, o.len * 0.30, 0.55 * smooth(s, 0.95, 1.6) + 1.1 * Math.max(0, lit), t * 0.5);
+    if (hit > 0.01) {
+      for (const x of [-1.35, 0, 1.35]) glint([x, -0.6, SIGN[2]], x ? 2.4 : 5, (x ? 1.5 : 1.0) * Math.exp(-k * 11), 0, x ? 0.8 : 0);
+      shock([0, -0.35, SIGN[2]], 15, 1.1, k / 0.6);                                          // the blow goes out across the bricks
+    }
+    A.kindle.forEach((at, i) => { if (s > at && s < at + 1.3) S.frames.push({ x: WIN_X[i], head: FRAME * smooth(s, at - 0.12, at + CATCH), gain: 1 - smooth(s, at + CATCH * 0.8, at + CATCH + 0.25), stay: 1 - smooth(s, at + CATCH, at + 1.3) }); });
 
+    power(1);
     S.wave[0] = s < 0.95 ? -200 : s < PASS ? Math.min(S.spear.a[0] + mix(0.5, -0.5 * o.len - 0.4, smooth(s, 2.6, 3.8)), -2.35) : -2.35;       // SqWires' own lamps come on with it, as far as the doors
     S.front = s < 0.95 ? -200 : street(s);
-    S.wave[1] = s > LOCK ? k * (20 + 14 * k) : 0;
+    S.wave[1] = k > 0 ? k * 36 : 0;
     S.wave[2] = -10;
-    PHOTOS.forEach((n, i) => { S.photo[n] = seg(s, A.kindle[i], A.kindle[i] + 0.85); });
+    PHOTOS.forEach((n, i) => { S.photo[n] = seg(s, A.kindle[i], A.kindle[i] + CATCH); });
     S.picture = 0; S.names = 0; S.nameLight = [0, 0, 0, 0];
     S.door = 0; S.inside = 0; S.showExt = true; S.showHall = false; S.sky = true;
     S.town = s < 5.4;
@@ -342,7 +401,7 @@ export function createJourney(world) {
     S.arch = s < 5 ? mix(0.30, 0.235, A.tall) : 0; S.archDir = [1, 0, 0];
     S.moonDir = V.norm(s < 7 ? [1, mix(-0.30, -0.105, A.tall), mix(0.30, 0.50, A.tall)] : A.moon);
     S.cityGlow = 0.55;
-    S.exposure = mix(1.55, 1.38, tracking);
+    S.exposure = mix(1.55, 1.45, tracking) * (1 + 0.6 * hit);
     S.vignette = mix(0.62, 0.5, tracking);
     S.bloom = 0.036; S.blur = 0;
     return S;
@@ -350,7 +409,7 @@ export function createJourney(world) {
 
   // ── inside ── u: seconds since the password, q: page scroll (0 names, 1 form, 2 the last view)
   function inside(u, q, look, t) {
-    S.time = t; S.wakes = [];
+    S.time = t; S.wakes = []; S.flares = []; S.frames = [];
     const w = clamp(u, 0, IN_END);
     let y = A.iy(w), z = A.iz(w), shift = A.ishift(w), blur = 0, dim = 1;
     const form = smooth(q, 0.10, 0.95), out = smooth(q, 1.08, 1.96), rise = smooth(out, 0.62, 1);
@@ -366,15 +425,24 @@ export function createJourney(world) {
       look, outdoors ? 14 : Math.max(4, 25.6 - y), outdoors ? 0.5 : 0.30, q > 0 ? 0 : Math.max(0, vel(A.iy, w)));
 
     const home = q > 1.5;                                        // by the time we look up, it is back above the sign
-    const o = home ? { c: SIGN, q: LEFT, len: HUNG, glow: 0.16 } : spearIn(u < IN_END ? u : 99);
+    const o = home ? { c: SIGN, q: LEFT, len: HUNG, glow: 0.16 } : spearIn(u < IN_END ? u : 99, t);
     placeSpear(o, u < WRITE[0] ? 1.15 : 0.5);
-    if (u > 0.12 && u < WRITE[0]) trail(A.into, A.down(u), o.len, vel(A.down, u), t, smooth(u, 0.3, 0.7) * (1 - smooth(u, SILL - 0.35, SILL)));
+    const lit = seg(u, 0, STIR), gone = u - WAKE, coil = smooth(u, STIR - 0.15, WAKE);
+    S.spear.rise = 1.03 - 1.08 * lit * lit; S.spear.band = u < WAKE ? 2.6 * (1 - smooth(u, STIR, WAKE)) : 0;      // light runs down the shaft and out to the tip
+    if (u < WRITE[0]) {
+      if (coil > 0) trail(A.into, A.down(u), o, Math.max(PACE * coil, vel(A.down, u)), t * 2.2, 1 - smooth(u, SILL - 0.3, SILL + 0.1), coil);
+      glint(S.spear.a, o.len * 0.30, (0.6 * smooth(u, STIR - 0.1, STIR + 0.1) + 1.5 * Math.exp(-(((u - STIR) / 0.13) ** 2)) + (gone > 0 ? 1.4 * Math.exp(-gone * 6) : 0)) * (1 - smooth(u, WRITE[0] - 0.5, WRITE[0])), t * 0.5);
+      shock(V.add(SIGN, [0, -0.8, 0.2]), 8, 1.1, gone / 0.5);
+    }
+    if (u > SILL - 0.05) glint([0, -0.3, 1.7], 2.4, 1.1 * Math.exp(-(u - SILL + 0.05) * 8), 0.4, 0.6);
     S.nib = o.writing ? o.nib : null;
 
+    // the building's lights sink while it gathers itself, and surge as it goes
+    power(1 - 0.88 * smooth(u, 0.05, 0.6) * (1 - smooth(gone, -0.04, 0.10)) * (1 + 0.10 * Math.sin(t * 47) * Math.sin(t * 31)) + (gone > 0 ? 0.7 * Math.exp(-gone * 4) * smooth(gone, 0, 0.10) : 0));
     S.wave[0] = S.front = 200; S.wave[1] = 99;
-    S.wave[2] = u > IN_END ? 60 : u < DOORS ? -4 : Math.max(-4, A.into.line(A.down(u))[1]) + 1.6 + Math.max(0, u - 3.4) * 14;
+    S.wave[2] = u > IN_END ? 60 : u < DOORS ? -4 : Math.max(-4, A.into.line(A.down(u))[1]) + 1.6 + Math.max(0, u - 3.7) * 14;
     PHOTOS.forEach((n) => { S.photo[n] = 1; });
-    S.picture = seg(u, 3.3, 4.3);
+    S.picture = seg(u, 3.6, 4.6);
     const p = seg(u, ...WRITE);
     S.names = u > WRITE[1] ? 1e3 : p > 0 ? written(u) * pen.total : 0;
     S.nameGain = 0.95;

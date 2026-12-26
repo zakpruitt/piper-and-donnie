@@ -55,8 +55,8 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
     solid: G.program(gl, SH.world.vs, SH.world.fs(false), 'solid'), wet: G.program(gl, SH.world.vs, SH.world.fs(true), 'wet'),
     sky: G.program(gl, SH.sky.vs, SH.sky.fs, 'sky'), glow: G.program(gl, SH.glow.vs, SH.glow.fs, 'glow'), pane: G.program(gl, SH.pane.vs, SH.pane.fs, 'pane'),
     photo: G.program(gl, SH.photo.vs, SH.photo.fs, 'photo'), print: G.program(gl, SH.print.vs, SH.print.fs, 'print'), spear: G.program(gl, SH.spear.vs, SH.spear.fs, 'spear'),
-    names: G.program(gl, SH.ribbon.vs, SH.ribbon.names, 'names'), wake: G.program(gl, SH.ribbon.vs, SH.ribbon.wake, 'wake'),
-    spark: G.program(gl, SH.spark.vs, SH.spark.fs, 'spark'), glass: G.program(gl, SH.glass.vs, SH.glass.fs, 'glass'),
+    names: G.program(gl, SH.ribbon.vs, SH.ribbon.names, 'names'), trace: G.program(gl, SH.ribbon.vs, SH.ribbon.trace, 'trace'), wake: G.program(gl, SH.ribbon.vs, SH.ribbon.wake, 'wake'),
+    spark: G.program(gl, SH.spark.vs, SH.spark.fs, 'spark'), flare: G.program(gl, SH.flare.vs, SH.flare.fs, 'flare'), glass: G.program(gl, SH.glass.vs, SH.glass.fs, 'glass'),
     down: G.program(gl, SH.down.vs, SH.down.fs, 'down'), up: G.program(gl, SH.up.vs, SH.up.fs, 'up'), final: G.program(gl, SH.final.vs, SH.final.fs, 'final'),
   };
   const empty = gl.createVertexArray();
@@ -227,7 +227,27 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
     };
   }
   const wakes = [];                 // one ribbon for each light trail in the air
-  let names = null;
+  let names = null, outline = null; // their names, and the light that runs round a window
+
+  // round a window in two strokes, from the lower left corner to the upper right (sizes from tools/exterior.py)
+  function drawOutline() {
+    const X = 0.90, R = 1.4227, zc = 1.897, t = Math.asin(X / R), spring = zc + R * Math.cos(t);
+    const soften = (p) => p.flatMap((a, i) => (i ? [V.mix(p[i - 1], a, 0.25), V.mix(p[i - 1], a, 0.75)] : [a])).concat([p.at(-1)]);
+    const stroke = (corners) => {
+      let p = corners, at = 0;
+      for (let i = 0; i < 3; i++) p = soften(p);
+      const s = p.map((a, i) => (at += i ? V.len(V.sub(a, p[i - 1])) : 0));
+      return { pts: p, s: s.map((d) => (d / at) * 4.15) };                                  // both get there together
+    };
+    const strokes = [
+      stroke([[-X, -0.10, 0.80], [-X, -0.04, 0.95], [-X, -0.035, 2.0], ...Array.from({ length: 11 }, (_, i) => { const a = (i / 5 - 1) * t; return [R * Math.sin(a), -0.035, zc + R * Math.cos(a)]; })]),
+      stroke([[-X, -0.10, 0.785], [0, -0.10, 0.785], [X, -0.10, 0.785], [X, -0.04, 0.95], [X, -0.035, 2.0], [X, -0.035, spring]]),
+    ];
+    const r = ribbon(strokes.reduce((a, s) => a + s.pts.length + 2, 0), gl.STATIC_DRAW);
+    r.fill(strokes, true);
+    r.strokes = strokes;
+    return r;
+  }
 
   // ── sparks ──
   const MAXS = 900, sp = [], sf = new Float32Array(MAXS * 11);
@@ -237,9 +257,9 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
   gl.bufferData(gl.ARRAY_BUFFER, sf.byteLength, gl.DYNAMIC_DRAW);
   [[4, 0], [3, 16], [4, 28]].forEach(([n, off], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, off); gl.vertexAttribDivisor(i, 1); });
   gl.bindVertexArray(null);
-  const emit = (p, v, { life = 1, size = 0.012, col = [6, 3.2, 1.1], drag = 1.2, grav = 4.5, floor = -9, twinkle = 0 } = {}) => {
+  const emit = (p, v, { life = 1, size = 0.012, col = [6, 3.2, 1.1], drag = 1.2, grav = 4.5, floor = -9, twinkle = 0, streak = 0.022 } = {}) => {
     if (sp.length >= MAXS) sp.shift();
-    sp.push({ p: [...p], v: [...v], t: 0, life, size, col, drag, grav, floor, twinkle });
+    sp.push({ p: [...p], v: [...v], t: 0, life, size, col, drag, grav, floor, twinkle, streak });
   };
   function stepSparks(dt) {
     let n = 0;
@@ -258,10 +278,10 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
     S.wakes.forEach((w, i) => (wakes[i] ||= ribbon(80, gl.DYNAMIC_DRAW)).fill([w]));
     if (!sp.length) return;
     let o = 0;
-    for (const { p, v, t, life, size, col, twinkle } of sp) {
-      const a = 1 - t / life, f = Math.min(1, t * 30) * a * a * (twinkle ? 0.55 + 0.45 * Math.sin(t * twinkle + life * 40) : 1);
+    for (const { p, v, t, life, size, col, twinkle, streak } of sp) {
+      const a = 1 - t / life, f = Math.min(1, t * 30) * a * a * (twinkle ? 0.30 + 1.5 * Math.max(0, Math.sin(t * twinkle + life * 40)) ** 3 : 1);
       sf[o] = p[0]; sf[o + 1] = p[1]; sf[o + 2] = p[2]; sf[o + 3] = size;
-      sf[o + 4] = v[0] * 0.022; sf[o + 5] = v[1] * 0.022; sf[o + 6] = v[2] * 0.022;
+      sf[o + 4] = v[0] * streak; sf[o + 5] = v[1] * streak; sf[o + 6] = v[2] * streak;
       sf[o + 7] = col[0] * f; sf[o + 8] = col[1] * f; sf[o + 9] = col[2] * f; sf[o + 10] = 1;
       o += 11;
     }
@@ -347,7 +367,7 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
 
   function drawSpear(S, C) {
     if (!spearMesh || S.spear.show <= 0) return;
-    P.spear.use({ uVP: C.vp, uM: S.spear.m, uK: S.spear.len, uEye: C.eye, uGlow: S.spear.glow, uAmb: S.spear.amb, uTime: S.time, uClip: C.clip, uRise: S.spear.rise ?? -9 });
+    P.spear.use({ uVP: C.vp, uM: S.spear.m, uK: S.spear.len, uEye: C.eye, uGlow: S.spear.glow, uAmb: S.spear.amb, uTime: S.time, uClip: C.clip, uRise: S.spear.rise, uBand: S.spear.band });
     gl.bindVertexArray(spearMesh.vao);
     gl.drawElements(gl.TRIANGLES, spearMesh.n, gl.UNSIGNED_SHORT, 0);
   }
@@ -369,7 +389,7 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
       gl.drawElementsInstanced(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0, g.count);
     }
     S.wakes.forEach((w, i) => {
-      P.wake.use({ uVP: C.vp, uM: I, uEye: C.eye, uClip: C.clip, uW: w.width, uTaper: 0.85, uCol: [1.6, 0.72, 0.20], uGain: w.gain, uTime: S.time });
+      P.wake.use({ uVP: C.vp, uM: I, uEye: C.eye, uClip: C.clip, uW: w.width, uTaper: 0.85, uCol: [1.6, 0.72, 0.20], uGain: w.gain, uTime: S.time, uCore: w.core ?? 0.5, uSeed: w.seed || 0 });
       gl.bindVertexArray(wakes[i].vao);
       gl.drawElements(gl.TRIANGLES, wakes[i].count, gl.UNSIGNED_SHORT, 0);
     });
@@ -379,6 +399,17 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
       gl.bindVertexArray(names.vao);
       gl.drawElements(gl.TRIANGLES, names.count, gl.UNSIGNED_SHORT, 0);
       gl.blendEquation(gl.FUNC_ADD);
+    }
+    for (const f of S.frames) {
+      P.trace.use({ uVP: C.vp, uM: M.basis([1, 0, 0], [0, 1, 0], [0, 0, 1], [f.x, 0, 0]), uEye: C.eye, uClip: C.clip, uW: 0.075, uTaper: 0, uHead: f.head, uTime: S.time, uCol: [1.55, 0.74, 0.22], uGain: f.gain, uStay: f.stay });
+      gl.bindVertexArray(outline.vao);
+      gl.drawElements(gl.TRIANGLES, outline.count, gl.UNSIGNED_SHORT, 0);
+    }
+    gl.bindVertexArray(empty);
+    for (const f of S.flares) {
+      const to = V.sub(C.eye, f.p), d = V.len(to), near = Math.min(0.3, d * 0.2) / d;            // a little towards the lens, clear of the spear itself
+      P.flare.use({ uVP: C.vp, uP: V.mad(f.p, to, near), uR: V.mul(C.view.r, f.r), uU: V.mul(C.view.u, f.r), uTurn: [Math.cos(f.turn), Math.sin(f.turn)], uGain: f.gain, uRay: f.ray, uRing: f.ring || 0 });
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     if (sp.length) {
       P.spark.use({ uVP: C.vp, uRes: [W, H] });
@@ -468,6 +499,7 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
     await first;
     await Promise.all(PHOTOS.slice(0, 2).map(loadPhoto));
     Object.values(P).forEach((p) => p.ready());
+    outline = drawOutline();
     resize();
   })();
   // everything past the doors comes in quietly while they're out on the street
@@ -491,6 +523,8 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
       const v = M.view(c.eye, c.look, c.roll || 0), t = Math.tan(c.fov / 2), off = 1 - frame + frame * (c.shift || 0);
       return V.mad(V.mad(V.mad(c.eye, v.f, d), v.r, (x * 2 - 1) * t * d * W / (H * frame)), v.u, (1 - y * 2 - off) * t * d / frame);
     },
+    // the two spots `d` metres round the window at `x`
+    rim: (x, d) => outline.strokes.map(({ pts, s }) => { let i = 1; while (i < s.length - 1 && s[i] < d) i++; return V.add(V.mix(pts[i - 1], pts[i], G.clamp((d - s[i - 1]) / (s[i] - s[i - 1]))), [x, 0, 0]); }),
     // draw without showing it, so the first real frame of a new place doesn't hitch
     warm(S) { draw(S, true); },
     setNames(strokes) { const n = strokes.reduce((a, s) => a + s.pts.length + 2, 0); names = ribbon(n, gl.STATIC_DRAW); names.fill(strokes, true); },

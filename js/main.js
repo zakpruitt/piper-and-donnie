@@ -1,6 +1,6 @@
 // Ties the page to the world: loading, the walk, the password, scrolling and touch.
 import { createWorld, PHOTOS } from './world.js';
-import { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S, DOORS, FREE } from './journey.js';
+import { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S, WAKE, CATCH, DOORS, SILL, FREE } from './journey.js';
 import { setupRsvp } from './rsvp.js';
 import { V, clamp, mix, smooth } from './gl.js';
 
@@ -40,6 +40,7 @@ let s = 0, u = 0, q = 0, clock = 0;    // seconds down the street, seconds since
 let rolling = false, rate = 0, fling = 0, hurry = false, rush = false, hallIn = false, manual = false;
 let sent = false, clear = 0, cheer = 0;  // RSVP is in: the room comes into focus, and the fountains go if they're coming
 let grip = null;                       // finger or mouse button held on the street
+let stir = 0, tapped = -9;             // how much the typing has woken the spear, and when the last letter went in
 const look = [0, 0], aim = [0, 0], tilt = [0, 0];
 
 /* ── Password ──────────────────────────────────────── */
@@ -85,8 +86,13 @@ async function enter() {
   inside.focus({ preventScroll: true });
   scrollTo(0, 0);
   if (calm || flat) { html.classList.add('open', 'named'); await wait(60); veil.classList.remove('on'); }
-  buzz(20);
+  buzz([8, 40, 10, 40, 14, 40, 20, 40, 60]);
 }
+pass.addEventListener('input', () => {
+  if (stage !== 'street' || s < LOCK) return;
+  stir = Math.min(1, stir + 0.4); tapped = clock;
+  for (let i = 0; i < 9; i++) loosen();
+});
 $('#skip').addEventListener('click', () => { if (stage === 'street') hurry = true; });
 $('#again').addEventListener('click', async () => {
   veil.classList.add('on');
@@ -160,29 +166,54 @@ addEventListener('deviceorientation', (e) => {                    // Android; iP
 });
 
 /* ── Sparks ────────────────────────────────────────── */
-// home on its brackets: the last of the dust drifts down past the sign
-function settle() {
-  buzz(12);
-  for (let i = 0; i < 90; i++) world.emit([rand(-2.1, 2.1), rand(-0.5, -0.3), 8.42 + rand(-0.06, 0.06)], [rand(-0.25, 0.25), rand(-0.5, 0), rand(-0.5, 0.35)], { life: rand(0.8, 2.4), size: rand(0.010, 0.022), drag: 1.1, grav: 0.35, col: [6, 3.7, 1.4], twinkle: rand(8, 20) });
+// home: it hits the wall hard enough to throw sparks, and knocks the dust off the bricks
+function slam() {
+  buzz([45, 30, 15]);
+  for (let i = 0; i < 190; i++) {
+    const x = i % 3 ? rand(-2.1, 2.1) : (i % 2 ? 1.35 : -1.35) + rand(-0.05, 0.05);
+    world.emit([x, -0.34, 8.42 + rand(-0.05, 0.05)], [x * 0.7 + rand(-2.2, 2.2), rand(-5, -0.4), rand(-1.5, 4.6)], { life: rand(0.4, 1.6), size: rand(0.018, 0.045), floor: 0.15, col: [11, 5.8, 1.9] });
+  }
+  for (let i = 0; i < 130; i++) mote([rand(-2.3, 2.3), rand(-0.6, -0.3), 8.42 + rand(-0.15, 0.15)], [rand(-1.6, 1.6), rand(-1.6, 0), rand(-1.0, 1.6)], 3, rand(1.2, 3.2));
 }
-// gold dust: it streams off the spear, and a handful goes to each picture as the spear lights it
+// it shakes in its brackets
+function loosen() {
+  world.emit([(Math.random() < 0.5 ? -1.35 : 1.35) + rand(-0.12, 0.12), -0.36, 8.36], [rand(-0.7, 0.7), rand(-0.9, 0), rand(-0.6, 1.2)], { life: rand(0.35, 1.1), size: rand(0.018, 0.034), col: [10, 5.4, 1.8] });
+}
+function breakFree() {
+  for (let i = 0; i < 150; i++) { const x = rand(-2.2, 2.2); mote([x, -0.4, 8.42 + rand(-0.1, 0.1)], [x * 0.4 + rand(-1.5, 1.5), rand(-3.2, 0), rand(-1.4, 2.2)], 3, rand(0.8, 2.4)); }
+  for (let i = 0; i < 50; i++) loosen();
+}
+function burst() {
+  buzz(20);
+  for (let i = 0; i < 150; i++) { const a = rand(0, 6.283), r = rand(0.2, 1.4); mote([r * Math.cos(a), -0.2, 1.7 + r * Math.sin(a)], [Math.cos(a) * rand(0.4, 2.6), rand(-3, 6), Math.sin(a) * rand(0.4, 2.2)], 2.2, rand(0.6, 1.8)); }
+}
+// gold dust: round, twinkling, and in no hurry to come down
 const puff = (r) => [rand(-r, r), rand(-r, r), rand(-r, r)];
+const mote = (p, v, far, life) => world.emit(p, v, { life, size: rand(0.005, 0.013) * far * (Math.random() < 0.12 ? 1.8 : 1), col: [10, 5.6, 1.9], drag: 2.1, grav: 0.06, twinkle: rand(5, 16), streak: 0.005 });
+// it comes off the light wound round the spear and keeps turning the same way
 let nose = null;
 function shed(f, dt, perSecond) {
-  const { a, b } = f.spear, far = clamp(V.len(V.sub(a, f.cam.eye)) / 2.5, 1, 6) ** 0.6, v = nose ? V.mul(V.sub(a, nose), 1 / Math.max(dt, 0.004)) : [0, 0, 0], drift = 0.22 * Math.min(1, 9 / (V.len(v) || 1));
+  const { a, b, len } = f.spear, far = clamp(V.len(V.sub(a, f.cam.eye)) / 2.5, 1, 6) ** 0.6, v = nose ? V.mul(V.sub(a, nose), 1 / Math.max(dt, 0.004)) : [0, 0, 0], keep = 0.55 * Math.min(1, 6 / (V.len(v) || 1)), ax = V.norm(V.sub(a, b));
   nose = a;
-  drip(dt, perSecond, () => world.emit(V.add(V.mix(a, b, Math.random() ** 1.6), puff(0.03 * far)), V.add(V.mul(v, drift), puff(0.20 * far)),
-    { life: rand(0.6, 1.8), size: rand(0.0035, 0.0085) * far, col: [6, 3.7, 1.4], drag: 1.5, grav: -0.10, twinkle: rand(9, 24) }));
+  drip(dt, perSecond, () => {
+    const t = Math.random() ** 1.4, out = V.norm(V.cross(ax, puff(1))), r = len * (0.015 + 0.075 * Math.min(1, t * 2.5)), turn = len * rand(0.15, 0.55);
+    mote(V.mad(V.mix(a, b, t * 1.1), out, r), V.add(V.mul(v, keep * rand(0.4, 1)), V.add(V.mul(V.cross(ax, out), turn), V.mul(out, turn * rand(0, 0.7)))), far, rand(0.7, 2.3));
+  });
 }
 function light(f, dt, photo, p) {
   const { c } = world.photos[photo];
-  drip(dt, 170, () => {
+  drip(dt, 230, () => {
     // out to wherever the light is about to be, spreading from the corner it came in at
     const r = p * 2.6 + rand(0.2, 1.3), way = rand(0, 1.57), x = r * Math.cos(way) - 0.62, z = r * Math.sin(way) - 1.0;
     if (x > 0.68 || z > 0.95) return;
-    const from = V.add(V.mix(f.spear.a, f.spear.b, rand(0, 0.12)), puff(0.05)), drag = rand(1.8, 3.6);
-    world.emit(from, V.add(V.mul(V.sub([c[0] + x, rand(-0.30, -0.10), c[2] + z], from), drag), puff(0.3)), { life: rand(0.7, 1.9), size: rand(0.004, 0.009), col: [7, 4.2, 1.6], drag, grav: -0.05, twinkle: rand(10, 26) });
+    const from = V.add(V.mix(f.spear.a, f.spear.b, rand(0, 0.2)), puff(0.06)), drag = rand(2.4, 4.4);
+    world.emit(from, V.add(V.mul(V.sub([c[0] + x, rand(-0.30, -0.10), c[2] + z], from), drag), puff(0.4)), { life: rand(0.6, 1.7), size: rand(0.004, 0.010), col: [7, 4.2, 1.6], drag, grav: -0.05, twinkle: rand(8, 20), streak: 0.003 });
   });
+}
+// the light has gone all the way round the window: a last puff where it meets
+function pop(photo) {
+  const { c } = world.photos[photo];
+  for (let i = 0; i < 26; i++) { const a = rand(0, 6.283), v = rand(0.2, 1.5); mote([c[0] + 0.88, -0.08, 2.98], [Math.cos(a) * v, rand(-0.8, 0), Math.sin(a) * v], 1, rand(0.5, 1.6)); }
 }
 let owed = 0;
 const drip = (dt, perSecond, fn) => { owed += dt * perSecond; for (; owed >= 1; owed--) fn(); };
@@ -197,7 +228,8 @@ function walk(dt) {
   const past = s > WIN_S[5] - 0.9;                                 // Skip runs ahead to here; the climb and the landing play as they are
   if (past) hurry = false;
   if (past !== html.classList.contains('past')) html.classList.toggle('past', past);
-  if (was < LOCK && s >= LOCK) settle();
+  if (was < LOCK && s >= LOCK) slam();
+  stir *= Math.exp(-dt * 2);
   const on = s > LOCK + 0.4;
   if (on !== html.classList.contains('gate-on')) {
     html.classList.toggle('gate-on', on);
@@ -205,20 +237,28 @@ function walk(dt) {
     if (!on) pass.blur();
   }
   if (s >= OUT_END && known() && !grip) enter();
-  const f = journey.outside(s, look, clock, rate + fling);
-  if (s > 2.4 && s < LOCK) shed(f, dt, s > WIN_S[5] + 0.4 ? 260 : 120); else nose = null;
-  if (s > was) journey.A.kindle.forEach((k, i) => { if (s > k && s < k + 0.55) light(f, dt, PHOTOS[i], (s - k) / 0.85); });
+  const f = journey.outside(s, look, clock, rate + fling, stir, clock - tapped);
+  if (s > 1.4 && s < LOCK) shed(f, dt, s > WIN_S[5] + 0.4 ? 380 : 210); else nose = null;
+  if (s > was) journey.A.kindle.forEach((k, i) => {
+    if (s > k && s < k + CATCH) light(f, dt, PHOTOS[i], (s - k) / CATCH);
+    if (s > k && s < k + CATCH) world.rim(world.photos[PHOTOS[i]].c[0], f.frames.at(-1).head).forEach((p) => { for (let n = 0; n < 2; n++) mote(V.add(p, puff(0.03)), V.add(puff(0.35), [0, -0.15, 0]), 1, rand(0.5, 1.9)); });
+    if (was < k + CATCH && s >= k + CATCH) pop(PHOTOS[i]);
+  });
   return f;
 }
 function hall(dt) {
-  u += dt * (!hallIn ? clamp((0.14 - u) * 9) : rush ? 4.5 : 1);                      // the spear stirs but stays put while the room is still loading
+  const was = u;
+  u += dt * (!hallIn ? clamp((0.4 - u) * 6) : rush ? 4.5 : 1);                       // the spear strains at its brackets while the room is still loading
   if (u > FREE && !html.classList.contains('open')) html.classList.add('open');
   if (u > WRITE[1] - 0.3 && !html.classList.contains('named')) html.classList.add('named');
   const goal = html.classList.contains('open') ? scrolled() : 0;
   q += (goal - q) * (1 - Math.exp(-dt * 10));
   arrive(smooth(q, 1.76, 1.95));
   const f = journey.inside(u, q, look, clock), A = journey.A;
-  if (u > 0.05 && u < WRITE[0] - 0.15) shed(f, dt, hallIn ? 330 : 90);
+  if (u < WAKE) drip(dt, 30 + 330 * (u / WAKE) ** 3, loosen);
+  else if (u < WRITE[0] - 0.15) shed(f, dt, 420);
+  if (was < WAKE && u >= WAKE) breakFree();
+  if (was < SILL - 0.05 && u >= SILL - 0.05) burst();
   if (f.nib) drip(dt, 130, () => world.emit(f.nib, [rand(-0.4, 0.4), rand(-0.5, 0.15), rand(-0.25, 0.8)], { life: rand(0.45, 1.2), size: rand(0.003, 0.006), grav: 2.8, floor: 0.2 }));
   const x = Math.min(2.3, 0.80 * A.name.d * A.th);
   if (u > WRITE[1] + 0.1 && u < WRITE[1] + 1.7 && q < 0.3) drip(dt, 360, () => fountain(Math.random() < 0.5 ? -x : x, A.name.y, 6.2));
