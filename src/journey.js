@@ -6,13 +6,14 @@ import { V, M, clamp, mix, seg, smooth, ease, curve } from './gl.js';
 import { PHOTOS } from './world.js';
 
 const WIN_X = [-20.2, -16.9, -13.6, -10.3, -7.0, -3.7];
-const BEAT = 1.05, PACE = 3.3 / BEAT;               // from one window to the next: seconds, metres a second
+const BEAT = 1.2, PACE = 3.3 / BEAT;                // from one window to the next: seconds, metres a second
 export const WIN_S = WIN_X.map((_, i) => 4.6 + i * BEAT);
 const PASS = WIN_S[5];
 export const LOCK = PASS + 2.2;                     // slams home above the sign
 export const OUT_END = LOCK + 1;
 const LOOSE = LOCK - 0.95;                          // where it stops climbing and starts to whirl
-export const CATCH = 0.44;                          // how long a picture takes to light up
+export const CATCH = 0.8;                           // how long a picture takes to fill, from the tip reaching it to the last of the glow
+export const FILL = 1.24 / PACE / CATCH;            // how far into that the tip is all the way across
 const STIR = 0.55;                                  // seconds after the password that the light in it reaches the tip
 export const WAKE = 0.95;                           // that it tears itself off the wall
 export const DOORS = 1.85;                          // that the doors swing open
@@ -114,6 +115,7 @@ export function createJourney(world) {
     moon: [1.7, 1.8, 2.1], lamp: [1.12, 1.0, 0.92], moonIn: [0.9, 0.95, 1.1], lampIn: [1.55, 1.38, 1.22], bulbs: 1, bulbsIn: 1,
     fog: [0.0068, 0.0078, 0.0125, 0.0105], fogIn: [0.010, 0.007, 0.005, 0.010], wet: 1, cityGlow: 0.6,
     moonDir: [0, 1, 0], archDir: [1, 0, 0], arch: 0, mirror: 0, exposure: 1.5, bloom: 0.034, blur: 0, speed: 0, pan: [0, 0],
+    sweep: [1.45 * FILL - 0.08, 0.26],                     // a picture's light keeps up with the tip along the bottom, and leans back towards the top
     vignette: 0.55, fade: 1, sat: 1.10, inside: 0, sky: true, town: true, showExt: true, showHall: false, wakes: [], flares: [], frames: [], time: 0,
   };
 
@@ -124,8 +126,8 @@ export function createJourney(world) {
     const tall = clamp((1.05 - asp) / 0.55);                    // 0 desktop … 1 phone
     const vf = mix(46, 66, tall) * Math.PI / 180, tv = Math.tan(vf / 2), th = tv * asp;
 
-    // past the windows: one picture fills a phone, two or three fit a desktop; closer in than the street lamps
-    const track = 3.2, runW = Math.max(2.3, mix(3.6, 4.05, tall) * asp), run = runW / 2 / asp / track, trackFov = 2 * Math.atan(run) / vf - 1;
+    // past the windows: a phone sees one picture at a time, a desktop two or three; closer in than the street lamps
+    const track = 3.2, runW = Math.max(2.75, mix(3.6, 4.9, tall) * asp), run = runW / 2 / asp / track, trackFov = 2 * Math.atan(run) / vf - 1;
     const ph = Math.max(7.4 / asp, mix(15.2, 17.4, tall)), poster = ph / 2 / tv, pz = 1.6;
     const low = mix(0.315, 0.215, tall), pshift = shiftFor(0.14, low, ph, pz);
     const moon = [mix(0.66, 0.70, tall) * th, 1, (0.14 + ph * (1 - low - mix(0.15, 0.056, tall)) - pz) / poster];     // out of the way of the words
@@ -137,8 +139,8 @@ export function createJourney(world) {
     A = { asp, tall, vf, tv, th, track, trackFov, runW, poster, pz, pshift, hero, hz, hshift, last, introD, introW, moon, heroY: WALL - hero };
 
     // ── camera, outside ──
-    const wx = WIN_S.map((t, i) => [t, WIN_X[i], PACE * 0.14]), w0 = WIN_S[0], w5 = PASS;      // lingers on each picture; the spear doesn't
-    A.ox = curve([[0, START_X, 0], [0.85, START_X + 0.4, 0.6], [1.5, -60.5], [2.4, -45.5], [3.3, -30], [w0 - 0.8, -23.3], ...wx, [w5 + 0.55, -2.0], [w5 + 1.05, mix(-0.75, -0.1, tall)], [LOCK - 0.45, 0, 0]]);
+    const w0 = WIN_S[0], w5 = PASS, beside = (t) => [t, WIN_X[0] + PACE * (t - w0), PACE];      // keeps exactly level with the spear, all the way past the pictures
+    A.ox = curve([[0, START_X, 0], [0.85, START_X + 0.4, 0.6], [1.5, -60.5], [2.4, -45.5], [3.3, -29], beside(3.95), beside(w5 + 0.15), [w5 + 0.9, mix(-1.2, -0.95, tall)], [LOCK - 0.4, 0, 0]]);
     A.oy = curve([[0, LANE, 0], [2.3, LANE, 0], [3.5, -6.6], [w0 - 0.3, -track, 0], [w5 + 0.15, -track, 0], [w5 + 1.1, mix(-track, -poster, 0.60)], [LOCK - 0.3, -poster + 0.25], [LOCK + 0.6, -poster, 0]]);
     A.oz = curve([[0, 1.5, 0], [0.9, 1.42], [1.7, 0.95, 0], [2.9, 1.25], [w0 - 0.4, 1.75, 0], [w5 + 0.15, 1.75, 0], [LOCK - 0.7, 2.2, 0], [LOCK + 0.5, pz, 0]]);
     const turn = (wide, narrow) => mix(wide, narrow, tall);                                  // a phone sees less to the side, so it turns with the spear sooner
@@ -221,7 +223,7 @@ export function createJourney(world) {
     const step = 0.825, swell = Array.from({ length: 25 }, (_, i) => { const a = (i - 3) * Math.PI / 2, k = Math.min(1, (i + 1) / 3) * Math.cos(a); return [WIN_X[0] + (i - 3) * step, -0.72 + 0.03 * k, 0.85 - 0.06 * k]; });
     const out = route([[START_X + A.introD - 1.5, LANE, 1.22], [-56.5, LANE + 0.25, 1.72], [-47, -8.5, 2.5], [-38, -6.9, 2.4], [-31.5, -4.4, 2.1], [-27, -2.1, 1.45],
       ...swell, [-1.85, -1.25, 1.95], [-0.8, -1.95, 3.4], [0.1, -2.4, 5.0], [0.62, -2.6, 6.6], [0.75, -2.6, 8.2], [0.75, -2.6, 9.8]], 9);
-    const size = Math.min(3.0, 1.62 * half), nose = half * mix(0.44, 0.60, A.tall), top = out.mark[34] - 0.9;       // whole spear in the picture, tip right of the middle
+    const size = Math.min(3.0, 1.62 * half), nose = Math.max(0.44 * half, size - 0.91 * half), top = out.mark[34] - 0.9;       // whole spear in the picture, tip well right of the middle
     const place = (x) => { const i = clamp((x - swell[0][0]) / step, 0, 25.9), j = Math.floor(i); return mix(out.mark[6 + j], out.mark[7 + j], i - j); };
     const x = (s) => place(WIN_X[0] + PACE * (s - WIN_S[0]) + nose - size / 2);
     out.fit(curve([[0, SPEAR, 0], [out.mark[5], SPEAR, 0], [x(4.3), size, 0], [x(PASS + 0.3), size, 0], [top, HUNG, 0]]));
@@ -232,8 +234,8 @@ export function createJourney(world) {
     // rolls as it comes down the street, then holds itself broadside past the pictures, only just rocking
     const broad = 3 * Math.PI, rock = 0.14, full = 2 * Math.PI;
     A.roll = curve([[0.95, 0.9, 7.5], [2.6, broad - 0.7], [WIN_S[0] - 0.8, broad, 0], ...WIN_S.map((t, i) => [t, broad + (i % 2 ? rock : -rock), 0]), [LOOSE, broad + (((out.flat(top) - broad) % full) + full) % full, 0]]);
-    // when the tip, as the camera sees it, reaches the edge of each window
-    A.kindle = WIN_X.map((w, i) => { for (let s = WIN_S[i] - 1.2; ; s += 0.01) { const o = out.ride(A.along(s)), tip = V.mad(o.c, Q.axes(o.q)[0], -o.len / 2), eye = A.ox(s); if (s > WIN_S[i] || eye + (tip[0] - eye) * A.track / (A.track + tip[1]) > w - 0.8) return s; } });
+    // when the tip, as the camera sees it, reaches the edge of each picture
+    A.kindle = WIN_X.map((w, i) => { for (let s = WIN_S[i] - 1.2; ; s += 0.01) { const o = out.ride(A.along(s)), tip = V.mad(o.c, Q.axes(o.q)[0], -o.len / 2), eye = A.ox(s); if (s > WIN_S[i] || eye + (tip[0] - eye) * A.track / (A.track + tip[1]) > w - 0.62) return s; } });
 
     // over the sign it lets go of the line: whirls round, draws back, and slams into its brackets
     const from = out.ride(top, A.roll(LOOSE)), way = V.mul(V.sub(from.c, out.ride(A.along(LOOSE - 0.01)).c), 100), d = V.mul(Q.axes(from.q)[0], -1), back = LOCK - 0.17;
@@ -355,6 +357,8 @@ export function createJourney(world) {
     S.speed = clamp(speed / 20, 0, 1) ** 1.4 * 0.075;
   }
 
+  const lap = curve([[-0.1, 0, PACE], [-0.1 + 1.8 / PACE, 1.8, PACE * 1.6], [CATCH - 0.05, FRAME]]);      // the light round a window keeps to the tip along the sill, then races up to meet itself
+
   // ── outside ──
   // `stir`: how much the typing has woken it, `since`: seconds since the last letter
   function outside(s, look, t, rate = 1, stir = 0, since = 9, near = 0) {
@@ -387,7 +391,7 @@ export function createJourney(world) {
       for (const x of [-1.35, 0, 1.35]) glint([x, -0.6, SIGN[2]], x ? 2.4 : 5, (x ? 1.5 : 1.0) * Math.exp(-k * 11), 0, x ? 0.8 : 0);
       shock([0, -0.35, SIGN[2]], 15, 1.1, k / 0.6);                                          // the blow goes out across the bricks
     }
-    A.kindle.forEach((at, i) => { if (s > at && s < at + 1.3) S.frames.push({ x: WIN_X[i], head: FRAME * smooth(s, at - 0.12, at + CATCH), gain: 1 - smooth(s, at + CATCH * 0.8, at + CATCH + 0.25), stay: 1 - smooth(s, at + CATCH, at + 1.3) }); });
+    A.kindle.forEach((at, i) => { if (s > at - 0.1 && s < at + 1.3) S.frames.push({ x: WIN_X[i], head: lap(s - at), gain: 1 - smooth(s, at + CATCH * 0.8, at + CATCH + 0.25), stay: 1 - smooth(s, at + CATCH, at + 1.3) }); });
 
     power(1);
     S.wave[0] = s < 0.95 ? -200 : s < PASS ? Math.min(S.spear.a[0] + mix(0.5, -0.5 * o.len - 0.4, smooth(s, 2.6, 3.8)), -2.35) : -2.35;       // SqWires' own lamps come on with it, as far as the doors

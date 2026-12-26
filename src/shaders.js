@@ -254,7 +254,7 @@ uniform mat4 uVP;uniform vec3 uC;uniform vec2 uH;out vec3 vW;out vec2 vU;
 void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1);vU=c;vW=uC+vec3((c.x*2.-1.)*uH.x,0.,(c.y*2.-1.)*uH.y);gl_Position=uVP*vec4(vW,1.);}`,
   fs: `
 in vec3 vW;in vec2 vU;out vec4 o;
-uniform sampler2D tP,tD;uniform vec3 uEye,uFrom;uniform vec2 uH;uniform float uOn,uAmp,uClip,uShade,uExp,uSat,uTime;   // uFrom: where the light starts (x, z), how far it has to spread
+uniform sampler2D tP,tD;uniform vec3 uEye,uFrom;uniform vec2 uH,uWay;uniform float uOn,uAmp,uClip,uShade,uExp,uSat,uTime;   // the light starts at uFrom (x, z) and sweeps uWay, or spreads in a circle (uFrom.z)
 ${HASH}${FOG}${TONE}
 void main(){
   if(vW.z<uClip)discard;
@@ -271,7 +271,7 @@ void main(){
   vec2 e=smoothstep(vec2(0.),vec2(.07,.05),vU)*smoothstep(vec2(0.),vec2(.07,.05),1.-vU);
   c*=mix(1.,e.x*e.y,uShade);
   if(uOn<1.){ // the spear's light runs across it: bright edge, hot just behind, then the picture as it is
-    vec2 p=vW.xz;float k=uOn*1.45-distance(p,uFrom.xy)/uFrom.z-.10*vn(p*5.+uTime*.7)-.06*vn(p*17.-uTime),go=smoothstep(0.,.05,uOn)*(1.-smoothstep(.72,1.,uOn));
+    vec2 p=vW.xz;float k=uOn*1.45-dot(p-uFrom.xy,uWay)-distance(p,uFrom.xy)*uFrom.z-.10*vn(p*5.+uTime*.7)-.06*vn(p*17.-uTime),go=smoothstep(0.,.05,uOn)*(1.-smoothstep(.72,1.,uOn));
     vec2 g=p*64.;vec2 n=floor(g);float gold=(exp(-k*k*420.)*.6+exp(-k*k*70.)*9.*pow(h21(n+floor(uTime*18.)),20.)*smoothstep(.26,.04,length(fract(g)-.26-.48*h22(n+3.1))))*go;
     c=c*mix(vec3(.010,.015,.027),vec3(1.+1.3*exp(-max(k,0.)*8.)*go),smoothstep(0.,.15,k))+vec3(1.,.55,.18)*gold;
   }

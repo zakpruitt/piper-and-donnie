@@ -340,7 +340,7 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
       const f = photos[n], big = n === 'proposal', on = big ? S.picture : S.photo[n] || 0;
       if (!part[big ? 'hall' : 'ext']?.on) continue;
       P.photo.set('tP', f.p || black).set('tD', f.d || black).set('uC', big ? V.add(f.c, [0, -0.012, 0]) : f.c).set('uH', f.h).set('uOn', f.p ? on : 0)
-        .set('uFrom', big ? [0, f.c[2] - f.h[1] - 0.2, 3.4] : [f.c[0] - 0.62, f.c[2] - f.h[1], 2.45])
+        .set('uFrom', big ? [0, f.c[2] - f.h[1] - 0.2, 1 / 3.4] : [f.c[0] - f.h[0], f.c[2] - f.h[1], 0]).set('uWay', big ? [0, 0] : [S.sweep[0] / f.h[0] / 2, S.sweep[1] / f.h[1] / 2])
         .set('uAmp', big ? 0.30 : 0.42).set('uShade', big ? 0.15 : 0.75).set('uFog', big ? S.fogIn : S.fog);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }

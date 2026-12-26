@@ -1,6 +1,6 @@
 // Ties the page to the world: loading, the walk, the password, scrolling and touch.
 import { createWorld, PHOTOS } from './world.js';
-import { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S, WAKE, CATCH, DOORS, SILL, FREE } from './journey.js';
+import { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S, WAKE, CATCH, FILL, DOORS, SILL, FREE } from './journey.js';
 import { setupRsvp } from './rsvp.js';
 import { settings, silence } from './loader.js';
 import { V, clamp, mix, smooth } from './gl.js';
@@ -206,11 +206,11 @@ function shed(f, dt, perSecond) {
   });
 }
 function light(f, dt, photo, p) {
-  const { c } = world.photos[photo];
+  const { c, h } = world.photos[photo];
   drip(dt, 230, () => {
-    // out to wherever the light is about to be, spreading from the corner it came in at
-    const r = p * 2.6 + rand(0.2, 1.3), way = rand(0, 1.57), x = r * Math.cos(way) - 0.62, z = r * Math.sin(way) - 1.0;
-    if (x > 0.68 || z > 0.95) return;
+    // up onto the glass, to wherever it's about to fill
+    const up = Math.random() ** 1.3, x = h[0] * (2 * p / FILL - 1) - 0.5 * up + rand(0.05, 0.4), z = h[1] * (2 * up - 1);
+    if (Math.abs(x) > h[0] + 0.05) return;
     const from = V.add(V.mix(f.spear.a, f.spear.b, rand(0, 0.2)), puff(0.06)), drag = rand(2.4, 4.4);
     world.emit(from, V.add(V.mul(V.sub([c[0] + x, rand(-0.30, -0.10), c[2] + z], from), drag), puff(0.4)), { life: rand(0.6, 1.7), size: rand(0.004, 0.010), col: [7, 4.2, 1.6], drag, grav: -0.05, twinkle: rand(8, 20), streak: 0.003 });
   });
