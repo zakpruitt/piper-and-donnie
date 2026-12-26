@@ -1,17 +1,49 @@
 // Getting the world's files onto the phone, and unpacking them.
 
-// phones drop requests; try again before giving up
-export async function get(url, as, tries = 4) {
+let heard = 0;                          // when anything last arrived
+export const silence = () => performance.now() - heard;
+
+// Phones drop requests, and after a nap or a change of network one can hang without ever failing. Try again before giving up.
+export async function get(url, as, { cache = 'default', tries = 4 } = {}) {
   for (let i = 1; ; i++) {
+    const stop = new AbortController(), from = performance.now();
+    // on a slow connection it may just be waiting its turn, so it only counts as stuck once nothing else is arriving either
+    const watch = setInterval(() => { if (Math.min(silence(), performance.now() - from) > 8000) stop.abort(); }, 500);
     try {
-      const r = await fetch(url);
+      const r = await fetch(url, { signal: stop.signal, cache: i > 1 ? 'reload' : cache });       // the copy it kept may be the problem
       if (!r.ok) throw new Error(`${r.status} ${url}`);
-      return await r[as]();
+      const bits = [];
+      for (const body = r.body.getReader(); ;) {
+        const { done, value } = await body.read();
+        heard = performance.now();
+        if (done) break;
+        bits.push(value);
+      }
+      const all = new Blob(bits, { type: r.headers.get('content-type') || '' });
+      return as === 'blob' ? all : as === 'text' ? await all.text() : as === 'json' ? JSON.parse(await all.text()) : await all.arrayBuffer();
     } catch (e) {
       if (i >= tries) throw e;
       await new Promise((ok) => setTimeout(ok, 300 * i * i));
+    } finally {
+      clearInterval(watch);
     }
   }
+}
+
+// Get something and open it. If it won't open, the copy the phone kept is damaged: get a new one.
+export async function open(url, as, use) {
+  const it = await get(url, as);
+  try { return await use(it); } catch { return use(await get(url, as, { cache: 'reload' })); }
+}
+
+// js/config.js. Always checks for a newer one, so a change shows up on the very next visit.
+export async function settings() {
+  if (!window.SITE) {
+    const el = document.createElement('script');
+    el.textContent = await get('js/config.js', 'text', { cache: 'no-cache' });
+    document.head.append(el);
+  }
+  return window.SITE || {};
 }
 
 // Unpacks a world .bin. Layout is written by tools/pack.py: delta-coded columns, high bytes then low bytes.
@@ -49,7 +81,7 @@ async function unpack(buf) {
 export function unpacker() {
   const jobs = new Map();
   let worker = null, n = 0;
-  const here = () => { worker = null; jobs.forEach(([ok, no, buf]) => unpack(buf).then(ok, no)); jobs.clear(); };
+  const here = () => { worker?.terminate(); worker = null; jobs.forEach(([ok, no, buf]) => unpack(buf).then(ok, no)); jobs.clear(); };
   try {
     worker = new Worker(URL.createObjectURL(new Blob([`${unpack}
 onmessage = ({ data: [id, buf] }) => unpack(buf).then((d) => postMessage([id, d], [d.verts, d.idx]), (e) => postMessage([id, null, String(e)]));`], { type: 'text/javascript' })));
@@ -57,7 +89,12 @@ onmessage = ({ data: [id, buf] }) => unpack(buf).then((d) => postMessage([id, d]
     worker.onmessage = ({ data: [id, d, why] }) => { const [ok, no] = jobs.get(id); jobs.delete(id); if (d) ok(d); else no(new Error(why)); };
   } catch { /* unpack here */ }
   return {
-    run: (buf) => (worker ? new Promise((ok, no) => { jobs.set(++n, [ok, no, buf]); worker.postMessage([n, buf]); }) : unpack(buf)),
+    run: (buf) => (worker ? new Promise((ok, no) => {
+      const id = ++n;
+      jobs.set(id, [ok, no, buf]);
+      worker.postMessage([id, buf]);
+      setTimeout(() => { if (jobs.has(id)) here(); }, 8000);             // it isn't going to answer
+    }) : unpack(buf)),
     stop: () => worker?.terminate(),
   };
 }

@@ -2,9 +2,9 @@
 import { createWorld, PHOTOS } from './world.js';
 import { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S, WAKE, CATCH, DOORS, SILL, FREE } from './journey.js';
 import { setupRsvp } from './rsvp.js';
+import { settings, silence } from './loader.js';
 import { V, clamp, mix, smooth } from './gl.js';
 
-const SITE = window.SITE || {};
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const html = document.documentElement, canvas = $('#world'), boot = $('#boot'), street = $('#street'), gate = $('#gate'), pass = $('#pass'), inside = $('#inside'), veil = $('#veil'), probe = $('#safe');
@@ -15,23 +15,25 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const buzz = (ms) => { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); };
 
 /* ── Dates ─────────────────────────────────────────── */
-const when = SITE.date ? new Date(SITE.date) : null, hasDate = when && !isNaN(when);
-$$('[data-date-long]').forEach((el) => {
-  el.textContent = hasDate ? when.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : el.classList.contains('hero-date') ? '' : 'Date to be announced';
-});
-$$('[data-date-time]').forEach((el) => { el.textContent = hasDate ? when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; });
-if (hasDate && when > Date.now()) {
-  const box = $('#countdown');
-  box.hidden = false;
-  const tick = () => {
-    const n = Math.max(0, Math.floor((when - Date.now()) / 1000));
-    const parts = { d: Math.floor(n / 86400), h: Math.floor((n % 86400) / 3600), m: Math.floor((n % 3600) / 60), s: n % 60 };
-    for (const k in parts) $(`[data-cd="${k}"]`, box).textContent = parts[k];
-  };
-  tick();
-  setInterval(tick, 1000);
+function dates({ date, rsvpBy }) {
+  const when = date ? new Date(date) : null, hasDate = when && !isNaN(when);
+  $$('[data-date-long]').forEach((el) => {
+    el.textContent = hasDate ? when.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : el.classList.contains('hero-date') ? '' : 'Date to be announced';
+  });
+  $$('[data-date-time]').forEach((el) => { el.textContent = hasDate ? when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; });
+  if (hasDate && when > Date.now()) {
+    const box = $('#countdown');
+    box.hidden = false;
+    const tick = () => {
+      const n = Math.max(0, Math.floor((when - Date.now()) / 1000));
+      const parts = { d: Math.floor(n / 86400), h: Math.floor((n % 86400) / 3600), m: Math.floor((n % 3600) / 60), s: n % 60 };
+      for (const k in parts) $(`[data-cd="${k}"]`, box).textContent = parts[k];
+    };
+    tick();
+    setInterval(tick, 1000);
+  }
+  if (rsvpBy) { $('#rsvpBy').textContent = rsvpBy; $('#rsvpBy').hidden = false; }
 }
-if (SITE.rsvpBy) { $('#rsvpBy').textContent = SITE.rsvpBy; $('#rsvpBy').hidden = false; }
 
 /* ── State ─────────────────────────────────────────── */
 let world = null, journey = null, S = null, flat = false;
@@ -46,8 +48,7 @@ const READ = 2.8;                      // someone who has already given the pass
 const look = [0, 0], aim = [0, 0], tilt = [0, 0];
 
 /* ── Password ──────────────────────────────────────── */
-const code = (SITE.passcode || '').trim().toLowerCase();
-let typed = '';
+let code = '', typed = '';
 try { typed = localStorage.getItem('rsvp-pass') || ''; } catch { /* private mode */ }
 const known = () => !code || typed === code;
 
@@ -331,7 +332,7 @@ function tune(raw) {
 let shape = '';
 function fit() {
   const now = [innerWidth, safeH(), canvas.clientHeight].join();
-  if (!world || now === shape) return;
+  if (!journey || now === shape) return;
   shape = now;
   world.resize(true);
   journey.layout(world.aspect);
@@ -367,27 +368,51 @@ async function steady() {
 }
 
 /* ── Go ────────────────────────────────────────────── */
-setupRsvp({
-  passcode: () => typed,
-  onStep(card) {
-    const top = card.getBoundingClientRect().top;
-    if (top < 0 || top > innerHeight * 0.6) scrollBy({ top: top - 20, behavior: calm ? 'auto' : 'smooth' });
-  },
-  onDone(yes) {
-    sent = true;
-    if (yes && !calm && !flat) cheer = 6;
-    $('#rsvp').classList.add('sent');
-    scrollTo({ top: $('#rsvp').offsetTop, behavior: calm ? 'auto' : 'smooth' });
-  },
-});
+function setup(SITE) {
+  code = (SITE.passcode || '').trim().toLowerCase();
+  dates(SITE);
+  setupRsvp({
+    SITE,
+    passcode: () => typed,
+    onStep(card) {
+      const top = card.getBoundingClientRect().top;
+      if (top < 0 || top > innerHeight * 0.6) scrollBy({ top: top - 20, behavior: calm ? 'auto' : 'smooth' });
+    },
+    onDone(yes) {
+      sent = true;
+      if (yes && !calm && !flat) cheer = 6;
+      $('#rsvp').classList.add('sent');
+      scrollTo({ top: $('#rsvp').offsetTop, behavior: calm ? 'auto' : 'smooth' });
+    },
+  });
+}
+
+// It wouldn't start. Load the page once more, which also gets a new copy of it; if that has just been tried, use the stills.
+function again(why) {
+  if (html.classList.contains('live')) return goFlat(why);
+  let tried = true;
+  try { tried = Date.now() - sessionStorage.getItem('again') < 60000; sessionStorage.setItem('again', Date.now()); } catch { /* private mode */ }
+  if (tried || !navigator.onLine) return goFlat(why);
+  console.warn('Starting again.', why);
+  location.reload();
+}
+// nobody gets left at the loading screen: if nothing has come in for a good while, something is stuck
+let idle = 0;
+const watch = setInterval(() => {
+  if (html.classList.contains('live')) return clearInterval(watch);
+  idle = document.hidden || silence() < 1500 ? 0 : idle + 1;
+  if (idle === 15) again('stuck while loading');
+}, 1000);
 
 (async () => {
+  const site = settings().catch(() => ({})).then(setup);
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   boot.style.setProperty('--w', (mix(0.40, 0.74, clamp((1.05 - innerWidth / safeH()) / 0.55)) * 100).toFixed(2) + 'vw');
   world = await createWorld(canvas, { mobile: touch || innerWidth < 760, safe: safeH, onProgress: (p) => boot.style.setProperty('--p', p.toFixed(3)) });
+  if (world) journey = createJourney(world);
+  await site;
   if (!world) return goFlat('no WebGL2');
   world.lost.then(() => goFlat('context lost'));
-  journey = createJourney(world);
   await world.ready;
   journey.setNames(await world.namesData);
   fit();
@@ -404,7 +429,7 @@ setupRsvp({
   html.classList.add('live');
   await wait(calm ? 0 : 350);
   rolling = true;
-})().catch(goFlat);
+})().catch(again);
 
 if (location.hash === '#dbg') {
   window.__dbg = {

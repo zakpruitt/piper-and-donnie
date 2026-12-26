@@ -15,7 +15,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%230d0c0b'/%3E%3Ctext x='32' y='45' text-anchor='middle' font-family='Georgia,serif' font-style='italic' font-size='40' fill='%23e3bd7c'%3E%26amp;%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300;400;600&family=Playfair+Display:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300;400;600&family=Playfair+Display:ital,wght@0,400;1,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root {
   --ink: #0d0c0b;
@@ -449,7 +449,6 @@ legend { font: 400 1.6rem/1.15 var(--serif); padding: 0; margin-bottom: 1rem; }
 
 <div class="veil" id="veil" aria-hidden="true"></div>
 <noscript><p class="noscript">This invitation needs JavaScript turned on.</p></noscript>
-<script src="js/config.js"></script>
 <script type="module">
 // ── src/gl.js ──
 const _gl = (() => {
@@ -1134,18 +1133,50 @@ return { world, sky, glow, pane, photo, print, spear, ribbon, spark, flare, glas
 const _loader = (() => {
 // Getting the world's files onto the phone, and unpacking them.
 
-// phones drop requests; try again before giving up
-async function get(url, as, tries = 4) {
+let heard = 0;                          // when anything last arrived
+const silence = () => performance.now() - heard;
+
+// Phones drop requests, and after a nap or a change of network one can hang without ever failing. Try again before giving up.
+async function get(url, as, { cache = 'default', tries = 4 } = {}) {
   for (let i = 1; ; i++) {
+    const stop = new AbortController(), from = performance.now();
+    // on a slow connection it may just be waiting its turn, so it only counts as stuck once nothing else is arriving either
+    const watch = setInterval(() => { if (Math.min(silence(), performance.now() - from) > 8000) stop.abort(); }, 500);
     try {
-      const r = await fetch(url);
+      const r = await fetch(url, { signal: stop.signal, cache: i > 1 ? 'reload' : cache });       // the copy it kept may be the problem
       if (!r.ok) throw new Error(`${r.status} ${url}`);
-      return await r[as]();
+      const bits = [];
+      for (const body = r.body.getReader(); ;) {
+        const { done, value } = await body.read();
+        heard = performance.now();
+        if (done) break;
+        bits.push(value);
+      }
+      const all = new Blob(bits, { type: r.headers.get('content-type') || '' });
+      return as === 'blob' ? all : as === 'text' ? await all.text() : as === 'json' ? JSON.parse(await all.text()) : await all.arrayBuffer();
     } catch (e) {
       if (i >= tries) throw e;
       await new Promise((ok) => setTimeout(ok, 300 * i * i));
+    } finally {
+      clearInterval(watch);
     }
   }
+}
+
+// Get something and open it. If it won't open, the copy the phone kept is damaged: get a new one.
+async function open(url, as, use) {
+  const it = await get(url, as);
+  try { return await use(it); } catch { return use(await get(url, as, { cache: 'reload' })); }
+}
+
+// js/config.js. Always checks for a newer one, so a change shows up on the very next visit.
+async function settings() {
+  if (!window.SITE) {
+    const el = document.createElement('script');
+    el.textContent = await get('js/config.js', 'text', { cache: 'no-cache' });
+    document.head.append(el);
+  }
+  return window.SITE || {};
 }
 
 // Unpacks a world .bin. Layout is written by tools/pack.py: delta-coded columns, high bytes then low bytes.
@@ -1183,7 +1214,7 @@ async function unpack(buf) {
 function unpacker() {
   const jobs = new Map();
   let worker = null, n = 0;
-  const here = () => { worker = null; jobs.forEach(([ok, no, buf]) => unpack(buf).then(ok, no)); jobs.clear(); };
+  const here = () => { worker?.terminate(); worker = null; jobs.forEach(([ok, no, buf]) => unpack(buf).then(ok, no)); jobs.clear(); };
   try {
     worker = new Worker(URL.createObjectURL(new Blob([`${unpack}
 onmessage = ({ data: [id, buf] }) => unpack(buf).then((d) => postMessage([id, d], [d.verts, d.idx]), (e) => postMessage([id, null, String(e)]));`], { type: 'text/javascript' })));
@@ -1191,11 +1222,16 @@ onmessage = ({ data: [id, buf] }) => unpack(buf).then((d) => postMessage([id, d]
     worker.onmessage = ({ data: [id, d, why] }) => { const [ok, no] = jobs.get(id); jobs.delete(id); if (d) ok(d); else no(new Error(why)); };
   } catch { /* unpack here */ }
   return {
-    run: (buf) => (worker ? new Promise((ok, no) => { jobs.set(++n, [ok, no, buf]); worker.postMessage([n, buf]); }) : unpack(buf)),
+    run: (buf) => (worker ? new Promise((ok, no) => {
+      const id = ++n;
+      jobs.set(id, [ok, no, buf]);
+      worker.postMessage([id, buf]);
+      setTimeout(() => { if (jobs.has(id)) here(); }, 8000);             // it isn't going to answer
+    }) : unpack(buf)),
     stop: () => worker?.terminate(),
   };
 }
-return { get, unpacker };
+return { silence, get, open, settings, unpacker };
 })();
 
 // ── src/world.js ──
@@ -1204,7 +1240,7 @@ const _world = (() => {
 // journey.js decides where the camera, spear and lights are.
 const G = _gl;
 const SH = _shaders;
-const { get, unpacker } = _loader;
+const { get, open, unpacker } = _loader;
 
 const { V, M } = G;
 const STAMP = '5526135f';                   // tools/build.py puts in one that changes whenever the files do
@@ -1224,8 +1260,7 @@ const MAT = {
   pavers: { bump: 0.75, wet: 0.9, lod: 2.2, pud: [0.44, 0.62] }, asphalt: { bump: 0.8, wet: 0.95, lod: 2.3, pud: [0.47, 0.60], street: 1 }, floor: { bump: 0.35, wet: 0.55, lod: 2.6, pud: [0.2, 0.9] },
 };
 
-async function bitmap(name) {
-  const b = await get(file(name + '.webp'), 'blob');
+const bitmap = (name) => open(file(name + '.webp'), 'blob', async (b) => {
   if (self.createImageBitmap) {
     try { return await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch { /* older Safari */ }
   }
@@ -1233,7 +1268,7 @@ async function bitmap(name) {
   im.src = URL.createObjectURL(b);
   await im.decode();
   return im;
-}
+});
 
 async function createWorld(canvas, { mobile = false, safe, onProgress = () => {} } = {}) {
   const gl = G.context(canvas);
@@ -1260,7 +1295,7 @@ async function createWorld(canvas, { mobile = false, safe, onProgress = () => {}
   let done = 0, total = 0;
   const track = (w, p) => { total += w; return p.then((v) => { done += w; onProgress(done / total); return v; }); };
   const unzip = unpacker();
-  const bin = async (name) => unzip.run(await get(file(name + ('DecompressionStream' in self ? '.bin.gz' : '.bin')), 'arrayBuffer'));
+  const bin = (name) => open(file(name + ('DecompressionStream' in self ? '.bin.gz' : '.bin')), 'arrayBuffer', unzip.run);
   const surface = async (n, w, normal = true) => {
     const [c, b] = await Promise.all([track(w, bitmap(n + '_c')), normal ? track(w, bitmap(n + '_n')) : null]);
     tex[n + '_c'] = G.texture(gl, c, { srgb: true, repeat: true, mips: true });
@@ -2198,11 +2233,12 @@ return { WIN_S, LOCK, OUT_END, CATCH, WAKE, DOORS, SILL, WRITE, FREE, IN_END, cr
 // ── src/rsvp.js ──
 const _rsvp = (() => {
 // The RSVP form: three short steps, then sent to whatever js/config.js points at.
+const { settings } = _loader;
+
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-function setupRsvp({ passcode, onStep = () => {}, onDone = () => {} }) {
-  const SITE = window.SITE || {};
+function setupRsvp({ SITE, passcode, onStep = () => {}, onDone = () => {} }) {
   const wizard = $('#wizard'), card = $('#card'), steps = $$('.step', wizard), bars = $$('#progress li');
   const back = $('#back'), next = $('#next'), send = $('#send'), err = $('#formErr');
   let step = 0;
@@ -2249,7 +2285,7 @@ function setupRsvp({ passcode, onStep = () => {}, onDone = () => {} }) {
   $('#plus').addEventListener('click', () => setParty(+size.value + 1));
 
   async function deliver(data) {
-    const url = SITE.endpoint;
+    const url = (await settings()).endpoint;                    // never says it's in when the settings didn't load
     if (!url) {
       console.info('Preview mode, nothing was sent:', data);
       return new Promise((r) => setTimeout(r, 600));
@@ -2311,9 +2347,9 @@ const _main = (() => {
 const { createWorld, PHOTOS } = _world;
 const { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S, WAKE, CATCH, DOORS, SILL, FREE } = _journey;
 const { setupRsvp } = _rsvp;
+const { settings, silence } = _loader;
 const { V, clamp, mix, smooth } = _gl;
 
-const SITE = window.SITE || {};
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const html = document.documentElement, canvas = $('#world'), boot = $('#boot'), street = $('#street'), gate = $('#gate'), pass = $('#pass'), inside = $('#inside'), veil = $('#veil'), probe = $('#safe');
@@ -2324,23 +2360,25 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const buzz = (ms) => { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); };
 
 /* ── Dates ─────────────────────────────────────────── */
-const when = SITE.date ? new Date(SITE.date) : null, hasDate = when && !isNaN(when);
-$$('[data-date-long]').forEach((el) => {
-  el.textContent = hasDate ? when.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : el.classList.contains('hero-date') ? '' : 'Date to be announced';
-});
-$$('[data-date-time]').forEach((el) => { el.textContent = hasDate ? when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; });
-if (hasDate && when > Date.now()) {
-  const box = $('#countdown');
-  box.hidden = false;
-  const tick = () => {
-    const n = Math.max(0, Math.floor((when - Date.now()) / 1000));
-    const parts = { d: Math.floor(n / 86400), h: Math.floor((n % 86400) / 3600), m: Math.floor((n % 3600) / 60), s: n % 60 };
-    for (const k in parts) $(`[data-cd="${k}"]`, box).textContent = parts[k];
-  };
-  tick();
-  setInterval(tick, 1000);
+function dates({ date, rsvpBy }) {
+  const when = date ? new Date(date) : null, hasDate = when && !isNaN(when);
+  $$('[data-date-long]').forEach((el) => {
+    el.textContent = hasDate ? when.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : el.classList.contains('hero-date') ? '' : 'Date to be announced';
+  });
+  $$('[data-date-time]').forEach((el) => { el.textContent = hasDate ? when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; });
+  if (hasDate && when > Date.now()) {
+    const box = $('#countdown');
+    box.hidden = false;
+    const tick = () => {
+      const n = Math.max(0, Math.floor((when - Date.now()) / 1000));
+      const parts = { d: Math.floor(n / 86400), h: Math.floor((n % 86400) / 3600), m: Math.floor((n % 3600) / 60), s: n % 60 };
+      for (const k in parts) $(`[data-cd="${k}"]`, box).textContent = parts[k];
+    };
+    tick();
+    setInterval(tick, 1000);
+  }
+  if (rsvpBy) { $('#rsvpBy').textContent = rsvpBy; $('#rsvpBy').hidden = false; }
 }
-if (SITE.rsvpBy) { $('#rsvpBy').textContent = SITE.rsvpBy; $('#rsvpBy').hidden = false; }
 
 /* ── State ─────────────────────────────────────────── */
 let world = null, journey = null, S = null, flat = false;
@@ -2355,8 +2393,7 @@ const READ = 2.8;                      // someone who has already given the pass
 const look = [0, 0], aim = [0, 0], tilt = [0, 0];
 
 /* ── Password ──────────────────────────────────────── */
-const code = (SITE.passcode || '').trim().toLowerCase();
-let typed = '';
+let code = '', typed = '';
 try { typed = localStorage.getItem('rsvp-pass') || ''; } catch { /* private mode */ }
 const known = () => !code || typed === code;
 
@@ -2640,7 +2677,7 @@ function tune(raw) {
 let shape = '';
 function fit() {
   const now = [innerWidth, safeH(), canvas.clientHeight].join();
-  if (!world || now === shape) return;
+  if (!journey || now === shape) return;
   shape = now;
   world.resize(true);
   journey.layout(world.aspect);
@@ -2676,27 +2713,51 @@ async function steady() {
 }
 
 /* ── Go ────────────────────────────────────────────── */
-setupRsvp({
-  passcode: () => typed,
-  onStep(card) {
-    const top = card.getBoundingClientRect().top;
-    if (top < 0 || top > innerHeight * 0.6) scrollBy({ top: top - 20, behavior: calm ? 'auto' : 'smooth' });
-  },
-  onDone(yes) {
-    sent = true;
-    if (yes && !calm && !flat) cheer = 6;
-    $('#rsvp').classList.add('sent');
-    scrollTo({ top: $('#rsvp').offsetTop, behavior: calm ? 'auto' : 'smooth' });
-  },
-});
+function setup(SITE) {
+  code = (SITE.passcode || '').trim().toLowerCase();
+  dates(SITE);
+  setupRsvp({
+    SITE,
+    passcode: () => typed,
+    onStep(card) {
+      const top = card.getBoundingClientRect().top;
+      if (top < 0 || top > innerHeight * 0.6) scrollBy({ top: top - 20, behavior: calm ? 'auto' : 'smooth' });
+    },
+    onDone(yes) {
+      sent = true;
+      if (yes && !calm && !flat) cheer = 6;
+      $('#rsvp').classList.add('sent');
+      scrollTo({ top: $('#rsvp').offsetTop, behavior: calm ? 'auto' : 'smooth' });
+    },
+  });
+}
+
+// It wouldn't start. Load the page once more, which also gets a new copy of it; if that has just been tried, use the stills.
+function again(why) {
+  if (html.classList.contains('live')) return goFlat(why);
+  let tried = true;
+  try { tried = Date.now() - sessionStorage.getItem('again') < 60000; sessionStorage.setItem('again', Date.now()); } catch { /* private mode */ }
+  if (tried || !navigator.onLine) return goFlat(why);
+  console.warn('Starting again.', why);
+  location.reload();
+}
+// nobody gets left at the loading screen: if nothing has come in for a good while, something is stuck
+let idle = 0;
+const watch = setInterval(() => {
+  if (html.classList.contains('live')) return clearInterval(watch);
+  idle = document.hidden || silence() < 1500 ? 0 : idle + 1;
+  if (idle === 15) again('stuck while loading');
+}, 1000);
 
 (async () => {
+  const site = settings().catch(() => ({})).then(setup);
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   boot.style.setProperty('--w', (mix(0.40, 0.74, clamp((1.05 - innerWidth / safeH()) / 0.55)) * 100).toFixed(2) + 'vw');
   world = await createWorld(canvas, { mobile: touch || innerWidth < 760, safe: safeH, onProgress: (p) => boot.style.setProperty('--p', p.toFixed(3)) });
+  if (world) journey = createJourney(world);
+  await site;
   if (!world) return goFlat('no WebGL2');
   world.lost.then(() => goFlat('context lost'));
-  journey = createJourney(world);
   await world.ready;
   journey.setNames(await world.namesData);
   fit();
@@ -2713,7 +2774,7 @@ setupRsvp({
   html.classList.add('live');
   await wait(calm ? 0 : 350);
   rolling = true;
-})().catch(goFlat);
+})().catch(again);
 
 if (location.hash === '#dbg') {
   window.__dbg = {

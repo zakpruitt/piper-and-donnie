@@ -1,9 +1,10 @@
 // The RSVP form: three short steps, then sent to whatever js/config.js points at.
+import { settings } from './loader.js';
+
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-export function setupRsvp({ passcode, onStep = () => {}, onDone = () => {} }) {
-  const SITE = window.SITE || {};
+export function setupRsvp({ SITE, passcode, onStep = () => {}, onDone = () => {} }) {
   const wizard = $('#wizard'), card = $('#card'), steps = $$('.step', wizard), bars = $$('#progress li');
   const back = $('#back'), next = $('#next'), send = $('#send'), err = $('#formErr');
   let step = 0;
@@ -50,7 +51,7 @@ export function setupRsvp({ passcode, onStep = () => {}, onDone = () => {} }) {
   $('#plus').addEventListener('click', () => setParty(+size.value + 1));
 
   async function deliver(data) {
-    const url = SITE.endpoint;
+    const url = (await settings()).endpoint;                    // never says it's in when the settings didn't load
     if (!url) {
       console.info('Preview mode, nothing was sent:', data);
       return new Promise((r) => setTimeout(r, 600));

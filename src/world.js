@@ -2,7 +2,7 @@
 // journey.js decides where the camera, spear and lights are.
 import * as G from './gl.js';
 import * as SH from './shaders.js';
-import { get, unpacker } from './loader.js';
+import { get, open, unpacker } from './loader.js';
 
 const { V, M } = G;
 const STAMP = 'dev';                   // tools/build.py puts in one that changes whenever the files do
@@ -22,8 +22,7 @@ const MAT = {
   pavers: { bump: 0.75, wet: 0.9, lod: 2.2, pud: [0.44, 0.62] }, asphalt: { bump: 0.8, wet: 0.95, lod: 2.3, pud: [0.47, 0.60], street: 1 }, floor: { bump: 0.35, wet: 0.55, lod: 2.6, pud: [0.2, 0.9] },
 };
 
-async function bitmap(name) {
-  const b = await get(file(name + '.webp'), 'blob');
+const bitmap = (name) => open(file(name + '.webp'), 'blob', async (b) => {
   if (self.createImageBitmap) {
     try { return await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch { /* older Safari */ }
   }
@@ -31,7 +30,7 @@ async function bitmap(name) {
   im.src = URL.createObjectURL(b);
   await im.decode();
   return im;
-}
+});
 
 export async function createWorld(canvas, { mobile = false, safe, onProgress = () => {} } = {}) {
   const gl = G.context(canvas);
@@ -58,7 +57,7 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
   let done = 0, total = 0;
   const track = (w, p) => { total += w; return p.then((v) => { done += w; onProgress(done / total); return v; }); };
   const unzip = unpacker();
-  const bin = async (name) => unzip.run(await get(file(name + ('DecompressionStream' in self ? '.bin.gz' : '.bin')), 'arrayBuffer'));
+  const bin = (name) => open(file(name + ('DecompressionStream' in self ? '.bin.gz' : '.bin')), 'arrayBuffer', unzip.run);
   const surface = async (n, w, normal = true) => {
     const [c, b] = await Promise.all([track(w, bitmap(n + '_c')), normal ? track(w, bitmap(n + '_n')) : null]);
     tex[n + '_c'] = G.texture(gl, c, { srgb: true, repeat: true, mips: true });
