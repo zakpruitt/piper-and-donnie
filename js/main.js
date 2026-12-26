@@ -1,367 +1,352 @@
-(() => {
-  const SITE = window.SITE || {};
-  const $ = (s, el = document) => el.querySelector(s);
-  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Ties the page to the world: loading, the walk, the password, scrolling and touch.
+import { createWorld } from './world.js';
+import { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S } from './journey.js';
+import { setupRsvp } from './rsvp.js';
+import { V, clamp, mix, smooth } from './gl.js';
 
-  /* ── Date text + countdown ─────────────────────────── */
-  const when = SITE.date ? new Date(SITE.date) : null;
-  const hasDate = when && !isNaN(when);
-  $$('[data-date-long]').forEach((el) => {
-    const inHero = el.classList.contains('hero-date');
-    el.textContent = hasDate
-      ? when.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
-      : inHero ? '' : 'Date to be announced';
-  });
-  $$('[data-date-time]').forEach((el) => {
-    el.textContent = hasDate ? when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
-  });
-  if (hasDate && when > Date.now()) {
-    const box = $('#countdown');
-    box.hidden = false;
-    const tick = () => {
-      let s = Math.max(0, Math.floor((when - Date.now()) / 1000));
-      const parts = { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60 };
-      for (const k in parts) $(`[data-cd="${k}"]`, box).textContent = parts[k];
-    };
-    tick();
-    setInterval(tick, 1000);
-  }
-  if (SITE.rsvpBy) {
-    $('#rsvpBy').textContent = SITE.rsvpBy;
-    $('#rsvpBy').hidden = false;
-  }
+const SITE = window.SITE || {};
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const html = document.documentElement, canvas = $('#world'), boot = $('#boot'), street = $('#street'), gate = $('#gate'), pass = $('#pass'), inside = $('#inside'), veil = $('#veil'), probe = $('#safe');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches;
+const safeH = () => probe.offsetHeight || innerHeight;            // height that shows even with the browser's toolbar out
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const rand = (a, b) => a + Math.random() * (b - a);
+const buzz = (ms) => { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); };
 
-  /* ── Arrival ───────────────────────────────────────
-     1. On a timer: the spear flies in, the black splits along it, the logo settles.
-     2. On scroll (the page then scrolls itself): street → door → inside. */
-  const SLIDE_MS = 5000;
-  const wrap = $('#slides');
-  const slides = $$('.slide', wrap);
-  const arrival = $('#arrival');
-  const ready = () => document.body.classList.add('ready');
-  const jump = (y) => scrollTo({ top: y, behavior: 'instant' });
-
-  if (calm || location.hash) {
-    document.body.classList.add('no-arrival');
-    ready();
-  } else {
-    history.scrollRestoration = 'manual';
-    jump(0);
-    const clamp = (v) => Math.min(1, Math.max(0, v));
-    const seg = (p, from, to) => clamp((p - from) / (to - from));
-    const smooth = (t) => t * t * (3 - 2 * t);
-    const [s1, s2, s3] = $$('.shot', arrival);
-    const mark = $('.mark', arrival), dim = $('.dim', arrival), invite = $('.invite', arrival), skip = $('#skip');
-    let queued = false;
-
-    const render = () => {
-      queued = false;
-      const span = arrival.offsetHeight - innerHeight;
-      if (scrollY > span + innerHeight) return;
-      const p = clamp(scrollY / span);
-
-      mark.style.setProperty('--mo', 1 - seg(p, 0, 0.1));
-      mark.style.setProperty('--ms', 1 + seg(p, 0, 0.12) * 0.5);
-
-      // Zooms are exponential so the push-in feels like a steady walk forward.
-      s1.style.transform = `scale(${1.04 * Math.pow(2.8, seg(p, 0, 0.4))})`;
-      s1.style.opacity = 1 - seg(p, 0.28, 0.4);
-      s2.style.transform = `scale(${Math.pow(9, seg(p, 0.26, 0.76))})`;
-      s2.style.opacity = seg(p, 0.28, 0.4) * (1 - seg(p, 0.64, 0.76));
-      s3.style.transform = `scale(${1.6 - 0.6 * smooth(seg(p, 0.62, 1))})`;
-      s3.style.opacity = seg(p, 0.64, 0.76);
-
-      dim.style.opacity = 0.62 - 0.52 * seg(p, 0, 0.12) + 0.6 * seg(p, 0.74, 0.92);
-      const t = smooth(seg(p, 0.78, 0.92));
-      invite.style.opacity = t;
-      invite.style.transform = `translateY(${(1 - t) * 24}px)`;
-      skip.style.opacity = 1 - seg(p, 0.9, 1);
-    };
-    addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(render); } }, { passive: true });
-    addEventListener('resize', render);
-    render();
-
-    // The page scrolls itself to the hero; any touch, wheel or key hands control back.
-    let auto = 0;
-    const stop = () => { cancelAnimationFrame(auto); auto = 0; };
-    ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((ev) => addEventListener(ev, stop, { passive: true }));
-    const glide = (ms) => {
-      const from = scrollY, to = arrival.offsetHeight, t0 = performance.now();
-      const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
-      const step = (now) => {
-        const t = clamp((now - t0) / ms);
-        jump(from + (to - from) * ease(t));
-        auto = t < 1 ? requestAnimationFrame(step) : 0;
-      };
-      auto = requestAnimationFrame(step);
-    };
-
-    const timers = [];
-    const play = () => {
-      arrival.classList.add('go');
-      timers.push(setTimeout(() => arrival.classList.add('open'), 1100));
-      timers.push(setTimeout(() => { if (scrollY < 4) glide(6000); }, 2700));
-    };
-    skip.addEventListener('click', () => {
-      timers.forEach(clearTimeout);
-      stop();
-      arrival.classList.add('go', 'open');
-      jump(arrival.offsetHeight);
-    });
-
-    // Begin once the first shot and the spear have loaded, or after a short wait.
-    const need = [s1, $('.spear', arrival)];
-    let waiting = need.filter((im) => !im.complete).length;
-    let started = false;
-    const go = () => { if (!started) { started = true; play(); } };
-    if (!waiting) go();
-    need.forEach((im) => im.addEventListener('load', () => { if (--waiting <= 0) go(); }));
-    setTimeout(go, 2000);
-
-    // The names rise when the hero comes into view.
-    const heroIO = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) { ready(); heroIO.disconnect(); }
-    }, { threshold: 0.4 });
-    heroIO.observe($('#top'));
-  }
-  startSlides();
-
-  /* ── Hero slideshow ────────────────────────────────── */
-  function startSlides() {
-    const dots = $('#dots');
-    dots.style.setProperty('--slide-ms', SLIDE_MS + 'ms');
-    dots.innerHTML = slides.map(() => '<i></i>').join('');
-    const marks = $$('i', dots);
-    let at = 0;
-    const show = (n) => {
-      const prev = slides[at];
-      prev.classList.remove('active');
-      prev.classList.add('leaving');
-      setTimeout(() => prev.classList.remove('leaving'), 1700);
-      at = n;
-      slides[at].classList.add('active');
-      marks.forEach((m, i) => {
-        m.classList.toggle('seen', i < at);
-        m.classList.remove('on');
-      });
-      void marks[at].offsetWidth; // restart the progress bar
-      marks[at].classList.add('on');
-    };
-    marks[0].classList.add('on');
-    if (!calm) setInterval(() => show((at + 1) % slides.length), SLIDE_MS);
-  }
-
-  /* ── Scroll reveals ────────────────────────────────── */
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach((e) => {
-      if (e.isIntersecting) {
-        e.target.classList.add('in');
-        io.unobserve(e.target);
-      }
-    });
-  }, { threshold: 0.15, rootMargin: '0px 0px -5% 0px' });
-  $$('.reveal, .tile').forEach((el) => io.observe(el));
-
-  /* ── Floating RSVP pill: from the end of the hero until the form ── */
-  const pill = $('#pill');
-  let heroPast = false, formBelow = true;
-  const pillIO = new IntersectionObserver((entries) => {
-    entries.forEach((e) => {
-      if (e.target.id === 'top') heroPast = !e.isIntersecting && e.boundingClientRect.top < 0;
-      else formBelow = !e.isIntersecting && e.boundingClientRect.top > 0;
-    });
-    pill.classList.toggle('show', heroPast && formBelow);
-  }, { threshold: 0.05 });
-  pillIO.observe($('#top'));
-  pillIO.observe($('#rsvp'));
-
-  /* ── Confetti ──────────────────────────────────────── */
-  function confetti() {
-    if (calm) return;
-    const cv = $('#confetti');
-    const ctx = cv.getContext('2d');
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    const W = (cv.width = innerWidth * dpr);
-    const H = (cv.height = innerHeight * dpr);
-    const colors = ['#e3bd7c', '#f6f1e8', '#9a3f2c', '#b58a45', '#2f5d50'];
-    const bits = Array.from({ length: 150 }, (_, i) => ({
-      x: W * (i % 2 ? 0.1 : 0.9), y: H * 0.75,
-      vx: (i % 2 ? 1 : -1) * (3 + Math.random() * 9) * dpr,
-      vy: -(9 + Math.random() * 14) * dpr,
-      w: (5 + Math.random() * 7) * dpr, h: (8 + Math.random() * 8) * dpr,
-      a: Math.random() * 6.3, va: (Math.random() - 0.5) * 0.35,
-      c: colors[i % colors.length],
-    }));
-    let frame = 0;
-    (function draw() {
-      ctx.clearRect(0, 0, W, H);
-      bits.forEach((b) => {
-        b.vy += 0.32 * dpr; b.vx *= 0.99; b.x += b.vx; b.y += b.vy; b.a += b.va;
-        ctx.save();
-        ctx.translate(b.x, b.y);
-        ctx.rotate(b.a);
-        ctx.fillStyle = b.c;
-        ctx.fillRect(-b.w / 2, -b.h / 2 * Math.cos(frame / 9 + b.a), b.w, b.h * Math.cos(frame / 9 + b.a));
-        ctx.restore();
-      });
-      if (++frame < 260) requestAnimationFrame(draw);
-      else ctx.clearRect(0, 0, W, H);
-    })();
-  }
-
-  /* ── Password gate ─────────────────────────────────── */
-  const gate = $('#gate');
-  const wizard = $('#wizard');
-  const pass = (SITE.passcode || '').trim().toLowerCase();
-  let typedPass = '';
-  const openForm = (instant) => {
-    const swap = () => {
-      gate.hidden = true;
-      wizard.hidden = false;
-      if (!instant) $('input', wizard).focus({ preventScroll: true });
-    };
-    if (instant) return swap();
-    gate.classList.add('open');
-    setTimeout(swap, 650);
+/* ── Dates ─────────────────────────────────────────── */
+const when = SITE.date ? new Date(SITE.date) : null, hasDate = when && !isNaN(when);
+$$('[data-date-long]').forEach((el) => {
+  el.textContent = hasDate ? when.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : el.classList.contains('hero-date') ? '' : 'Date to be announced';
+});
+$$('[data-date-time]').forEach((el) => { el.textContent = hasDate ? when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; });
+if (hasDate && when > Date.now()) {
+  const box = $('#countdown');
+  box.hidden = false;
+  const tick = () => {
+    const n = Math.max(0, Math.floor((when - Date.now()) / 1000));
+    const parts = { d: Math.floor(n / 86400), h: Math.floor((n % 86400) / 3600), m: Math.floor((n % 3600) / 60), s: n % 60 };
+    for (const k in parts) $(`[data-cd="${k}"]`, box).textContent = parts[k];
   };
-  let saved = '';
-  try { saved = sessionStorage.getItem('rsvp-pass') || ''; } catch (_) {}
-  if (!pass) openForm(true);
-  else if (saved === pass) { typedPass = saved; openForm(true); }
-  gate.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const v = $('#pass').value.trim().toLowerCase();
-    if (v === pass) {
-      typedPass = v;
-      try { sessionStorage.setItem('rsvp-pass', v); } catch (_) {}
-      $('#gateErr').textContent = '';
-      openForm(false);
-    } else {
-      $('#gateErr').textContent = v ? 'Incorrect password.' : 'Enter the password.';
-      gate.classList.remove('shake');
-      void gate.offsetWidth;
-      gate.classList.add('shake');
-    }
-  });
+  tick();
+  setInterval(tick, 1000);
+}
+if (SITE.rsvpBy) { $('#rsvpBy').textContent = SITE.rsvpBy; $('#rsvpBy').hidden = false; }
 
-  /* ── RSVP steps ────────────────────────────────────── */
-  const steps = $$('.step', wizard);
-  const bars = $$('#progress li');
-  const back = $('#back'), next = $('#next'), send = $('#send'), formErr = $('#formErr');
-  let step = 0;
-  $('#previewNote').hidden = !!SITE.endpoint;
+/* ── State ─────────────────────────────────────────── */
+let world = null, journey = null, S = null, flat = false;
+let stage = 'boot';                    // boot → street → hall
+let s = 0, u = 0, q = 0, clock = 0;    // seconds down the street, seconds since the password, page scroll, wall clock
+let rolling = false, rate = 0, fling = 0, hurry = false, rush = false, hallIn = false, manual = false;
+let sent = false, clear = 0, cheer = 0;  // RSVP is in: the room comes into focus, and the fountains go if they're coming
+let grip = null;                       // finger or mouse button held on the street
+const look = [0, 0], aim = [0, 0], tilt = [0, 0];
 
-  const goto = (n) => {
-    step = n;
-    steps.forEach((s, i) => s.classList.toggle('on', i === n));
-    bars.forEach((b, i) => b.classList.toggle('on', i <= n));
-    back.hidden = n === 0;
-    next.hidden = n === steps.length - 1;
-    send.hidden = !next.hidden;
-    formErr.textContent = '';
-    const top = $('.card').getBoundingClientRect().top;
-    if (top < 0) scrollBy({ top: top - 16, behavior: calm ? 'auto' : 'smooth' });
-  };
-  const valid = () => {
-    const fields = $$('input, textarea', steps[step]).filter((f) => f.type !== 'hidden');
-    fields.forEach((f) => f.classList.remove('bad'));
-    const bad = fields.find((f) => !f.checkValidity());
-    if (!bad) return true;
-    if (bad.type === 'radio') formErr.textContent = 'Choose accepts or declines.';
-    else {
-      bad.classList.add('bad');
-      formErr.textContent = bad.validity.valueMissing ? 'This field is required.' : 'Check this field.';
-      bad.focus();
-    }
-    return false;
-  };
-  next.addEventListener('click', () => valid() && goto(step + 1));
-  back.addEventListener('click', () => goto(step - 1));
-  wizard.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && step < steps.length - 1) {
-      e.preventDefault();
-      next.click();
-    }
-  });
+/* ── Password ──────────────────────────────────────── */
+const code = (SITE.passcode || '').trim().toLowerCase();
+let typed = '';
+try { typed = localStorage.getItem('rsvp-pass') || ''; } catch { /* private mode */ }
+const known = () => !code || typed === code;
 
-  // Attending toggle + party size
-  const coming = $('#comingFields');
-  const out = $('#partyOut');
-  const sizeField = wizard.elements.partySize;
-  const guestWrap = $('#guestNamesWrap');
-  const maxParty = SITE.maxParty || 8;
-  $$('input[name="attending"]', wizard).forEach((r) => r.addEventListener('change', () => {
-    coming.hidden = r.value !== 'yes';
-    formErr.textContent = '';
-  }));
-  const setParty = (n) => {
-    n = Math.min(maxParty, Math.max(1, n));
-    sizeField.value = out.textContent = n;
-    guestWrap.hidden = n < 2;
-  };
-  $('#minus').addEventListener('click', () => setParty(+sizeField.value - 1));
-  $('#plus').addEventListener('click', () => setParty(+sizeField.value + 1));
-
-  /* ── Send ──────────────────────────────────────────── */
-  async function deliver(data) {
-    const url = SITE.endpoint;
-    if (!url) {
-      console.info('Preview mode, nothing was sent:', data);
-      return new Promise((r) => setTimeout(r, 600));
-    }
-    if (url.includes('script.google.com')) {
-      // text/plain keeps this a "simple" request, which Apps Script needs.
-      const opts = { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(data) };
-      let res;
-      try {
-        res = await fetch(url, opts);
-      } catch (_) {
-        await fetch(url, { ...opts, mode: 'no-cors' }); // still lands in the sheet
-        return;
-      }
-      const reply = await res.json().catch(() => ({ ok: res.ok }));
-      if (!reply.ok) throw new Error(reply.error || 'rejected');
-      return;
-    }
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(data),
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+gate.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = pass.value.trim().toLowerCase();
+  if (v !== code) {
+    $('#gateErr').textContent = v ? 'Incorrect password.' : 'Enter the password.';
+    gate.classList.remove('shake');
+    void gate.offsetWidth;
+    gate.classList.add('shake');
+    pass.focus();
+    return;
   }
+  typed = v;
+  try { localStorage.setItem('rsvp-pass', v); } catch { /* private mode */ }
+  $('#gateErr').textContent = '';
+  enter();
+});
 
-  wizard.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!valid()) return;
-    const data = Object.fromEntries(new FormData(wizard));
-    if (data.website) return; // bots fill the hidden field
-    delete data.website;
-    const yes = data.attending === 'yes';
-    if (!yes) { data.partySize = 0; data.guestNames = ''; data.dietary = ''; }
-    data.passcode = typedPass;
+/* ── Moving between the two halves ─────────────────── */
+function toStreet() {
+  stage = 'street';
+  s = calm ? OUT_END : 0; rate = fling = 0; hurry = false;
+  html.classList.remove('at-hall', 'open', 'named', 'gate-on');
+  html.classList.add('at-street');
+  html.classList.toggle('known', known());
+  scrollTo(0, 0);
+}
+async function enter() {
+  if (stage === 'hall') return;
+  pass.blur();
+  if (calm || flat) { veil.classList.add('on'); await wait(320); }
+  stage = 'hall';
+  u = calm ? IN_END : 0; q = 0; rush = false;
+  html.classList.remove('at-street', 'gate-on');
+  html.classList.add('at-hall');
+  inside.focus({ preventScroll: true });
+  scrollTo(0, 0);
+  if (calm || flat) { html.classList.add('open', 'named'); await wait(60); veil.classList.remove('on'); }
+  buzz(20);
+}
+$('#skip').addEventListener('click', () => { if (stage === 'street') hurry = true; });
+$('#again').addEventListener('click', async () => {
+  veil.classList.add('on');
+  await wait(420);
+  toStreet();
+  await wait(200);
+  veil.classList.remove('on');
+});
 
-    send.disabled = back.disabled = true;
-    send.textContent = 'Sending…';
-    try {
-      await deliver(data);
-    } catch (err) {
-      console.error(err);
-      formErr.textContent = "Couldn't send. Please try again.";
-      send.disabled = back.disabled = false;
-      send.textContent = 'Send RSVP';
-      return;
-    }
-    const first = data.fullName.trim().split(/\s+/)[0];
-    $('#doneTitle').textContent = `Thank you, ${first}`;
-    $('#doneText').textContent = yes
-      ? 'Your RSVP is in. See you there.'
-      : "Your RSVP is in. We'll miss you.";
-    wizard.hidden = true;
-    const done = $('#done');
-    done.hidden = false;
-    done.focus({ preventScroll: true });
-    if (yes) confetti();
-  });
-})();
+/* ── Street: runs by itself; drag or scroll to steer it, hold to stop ── */
+street.addEventListener('pointerdown', (e) => {
+  if (stage !== 'street' || e.target.closest('form, button')) return;
+  if (document.activeElement === pass) return pass.blur();
+  grip = { x: e.clientX, y: e.clientY, v: 0, t: performance.now(), hold: s > LOCK + 0.6 ? safeH() * 0.24 : 0 };      // at the doors it takes a real swipe to walk back
+  try { street.setPointerCapture(e.pointerId); } catch { /* fine */ }
+});
+street.addEventListener('pointermove', (e) => {
+  if (!grip) return;
+  const now = performance.now(), dt = Math.max(8, now - grip.t) / 1000;
+  let dy = grip.y - e.clientY;
+  if (grip.hold > 0) { grip.hold += Math.min(0, dy) + Math.max(0, dy) * 0.5; dy = 0; }
+  const ds = (dy / safeH()) * 5.5;
+  s = clamp(s + ds, 0, OUT_END);
+  grip.v = mix(grip.v, ds / dt, 0.4);
+  aim[0] = clamp(aim[0] - ((e.clientX - grip.x) / innerWidth) * 2.4, -1, 1);
+  grip.x = e.clientX; grip.y = e.clientY; grip.t = now;
+});
+const letGo = () => { if (grip) { fling = performance.now() - grip.t < 90 ? clamp(grip.v, -7, 7) : 0; grip = null; } };
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => street.addEventListener(n, letGo));
+addEventListener('wheel', (e) => {
+  if (stage === 'street') fling = clamp(fling + e.deltaY * 0.012, -7, 7);
+  else if (stage === 'hall' && !html.classList.contains('open')) rush = true;
+}, { passive: true });
+addEventListener('touchmove', (e) => { if (!html.classList.contains('open') && e.cancelable) e.preventDefault(); }, { passive: false });   // older iPhones scroll anyway
+addEventListener('pointerdown', () => { if (stage === 'hall' && !html.classList.contains('open') && u > 0.4) rush = true; });
+addEventListener('keydown', (e) => {
+  if (stage !== 'street' || e.target.closest?.('input, button')) return;
+  if (e.key === 'Escape') hurry = true;
+  else if (['ArrowDown', 'ArrowRight', ' ', 'PageDown'].includes(e.key)) fling = 5;
+  else if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key)) fling = -5;
+});
+
+/* ── Looking around, and the sparkler ──────────────── */
+const trail = [];
+function sparkle(x, y) {
+  if (!S || calm || flat || (stage === 'hall' ? u < IN_END - 1 || (q > 0.5 && q < 1.8) : s < LOCK + 0.6)) return;
+  const d = stage === 'hall' && q < 1 ? 2.4 : 6;
+  const p = world.point(x / innerWidth, y / canvas.clientHeight, S.cam, d), last = trail[0];
+  const step = last ? V.len(V.sub(p, last.p)) / d : 0;
+  if (last && step < 0.004) return;
+  trail.unshift({ p, d, t: clock });
+  if (trail.length > 48) trail.pop();
+  for (let i = 0; i < Math.min(12, 3 + step * 60); i++) {
+    const w = last ? V.mix(p, last.p, Math.random()) : p;
+    const a = rand(0, 6.283), v = d * rand(0.05, 0.34);
+    world.emit(w, [Math.cos(a) * v, rand(-0.12, 0.12) * d, Math.sin(a) * v + 0.05 * d], { life: rand(0.18, 0.75), size: rand(0.0018, 0.0038) * d, drag: 2.6, grav: 0.5 * d, col: [9, 5.2, 2.1] });
+  }
+}
+addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
+  aim[0] = (e.clientX / innerWidth) * 2 - 1;
+  aim[1] = 1 - (e.clientY / innerHeight) * 2;
+  if (!e.target.closest?.('.card, form')) sparkle(e.clientX, e.clientY);
+});
+['touchstart', 'touchmove'].forEach((n) => addEventListener(n, (e) => { if (!e.target.closest?.('.card, form, a, button')) sparkle(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true }));
+let level = null;
+addEventListener('deviceorientation', (e) => {                    // Android; iPhones would have to ask first, so they don't
+  if (e.gamma == null) return;
+  level = level ? [mix(level[0], e.gamma, 0.01), mix(level[1], e.beta, 0.01)] : [e.gamma, e.beta];
+  tilt[0] = clamp((e.gamma - level[0]) / 22, -1, 1); tilt[1] = clamp((e.beta - level[1]) / 22, -1, 1);
+});
+
+/* ── Sparks ────────────────────────────────────────── */
+function slam() {
+  buzz(35);
+  for (let i = 0; i < 150; i++) {
+    const x = i % 3 ? rand(-2.1, 2.1) : (i % 2 ? 1.35 : -1.35) + rand(-0.05, 0.05);
+    world.emit([x, -0.34, 8.42 + rand(-0.05, 0.05)], [x * 0.5 + rand(-1.8, 1.8), rand(-4.5, -0.4), rand(-1.5, 4)], { life: rand(0.4, 1.5), size: rand(0.012, 0.03), floor: 0.15, col: [7, 3.7, 1.2] });
+  }
+}
+function burst() {
+  buzz(25);
+  for (let i = 0; i < 110; i++) world.emit([rand(-0.12, 0.12), -0.1, rand(0.3, 2.9)], [rand(-3.2, 3.2), rand(-4, 5), rand(-0.6, 2.6)], { life: rand(0.3, 1.1), size: rand(0.006, 0.014), floor: 0.16, col: [7, 3.7, 1.2] });
+}
+let owed = 0;
+const drip = (dt, perSecond, fn) => { owed += dt * perSecond; for (; owed >= 1; owed--) fn(); };
+const fountain = (x, y, h) => world.emit([x + rand(-0.03, 0.03), y, 0.22], [rand(-0.6, 0.6), rand(-0.4, 0.4), h * rand(0.72, 1)], { life: rand(0.65, 1.25), size: rand(0.004, 0.008), drag: 0.7, grav: 6.5, floor: 0.2, col: [8, 4.8, 2.0] });
+
+/* ── Every frame ───────────────────────────────────── */
+function walk(dt) {
+  const was = s;
+  rate += ((grip || !rolling ? 0 : hurry ? 10 : 1) - rate) * (1 - Math.exp(-dt * (hurry ? 4 : 7)));
+  s = clamp(s + dt * (rate + fling), 0, OUT_END);
+  fling *= Math.exp(-dt * 5);
+  if (hurry && s > WIN_S[5] - 0.9) hurry = false;                  // run ahead, then watch it land
+  if (was < LOCK && s >= LOCK) slam();
+  const on = s > LOCK + 0.4;
+  if (on !== html.classList.contains('gate-on')) {
+    html.classList.toggle('gate-on', on);
+    if (on && !touch && !known()) pass.focus({ preventScroll: true });
+    if (!on) pass.blur();
+  }
+  if (s >= OUT_END && known() && !grip) enter();
+  return journey.outside(s, look, clock, rate + fling);
+}
+function hall(dt) {
+  const was = u;
+  u += dt * (!hallIn && u > 0.3 ? clamp((0.62 - u) * 3) : rush ? 4.5 : 1);         // waits at the doors if the room is still loading
+  if (was < 0.84 && u >= 0.84) burst();
+  if (u > 5.2 && !html.classList.contains('open')) html.classList.add('open');
+  if (u > WRITE[1] - 0.3 && !html.classList.contains('named')) html.classList.add('named');
+  const goal = html.classList.contains('open') ? scrolled() : 0;
+  q += (goal - q) * (1 - Math.exp(-dt * 10));
+  arrive(smooth(q, 1.76, 1.95));
+  const f = journey.inside(u, q, look, clock), A = journey.A;
+  if (f.nib) drip(dt, 130, () => world.emit(f.nib, [rand(-0.4, 0.4), rand(-0.5, 0.15), rand(-0.25, 0.8)], { life: rand(0.45, 1.2), size: rand(0.003, 0.006), grav: 2.8, floor: 0.2 }));
+  const x = Math.min(2.3, 0.80 * A.name.d * A.th);
+  if (u > WRITE[1] + 0.1 && u < WRITE[1] + 1.7 && q < 0.3) drip(dt, 360, () => fountain(Math.random() < 0.5 ? -x : x, A.name.y, 6.2));
+  if (sent) {
+    clear = Math.min(1, clear + dt / 1.1);
+    const k = smooth(clear) * smooth(q, 0.35, 0.95) * (1 - smooth(q, 1.06, 1.35));
+    f.blur *= 1 - k; f.exposure *= 1 + 0.75 * k;
+  }
+  if (cheer > 0) {
+    cheer -= dt;
+    if (q > 0.5 && q < 1.4) drip(dt, 420, () => fountain((Math.random() < 0.5 ? -1 : 1) * Math.min(1.7, 4.6 * A.th), 12.4 + 5.2, 7));
+  }
+  return f;
+}
+let arrived = 0;                                                    // when and where wait until the sky is behind them
+function arrive(k) { if (Math.abs(k - arrived) > 0.01 || (k !== arrived && k % 1 === 0)) { arrived = k; $('#venue').style.setProperty('--arrived', k.toFixed(2)); } }
+function scrolled() {
+  const h = safeH(), y = scrollY;
+  return clamp(y / Math.max(1, $('#rsvp').offsetTop - h * 0.05)) + clamp((y + h - $('#venue').offsetTop) / (h * 0.96));
+}
+
+let last = 0, skipped = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const raw = (now - last) / 1000;
+  last = now;
+  if (flat || document.hidden || raw <= 0) return;
+  // behind the form everything is out of focus, so a third of the frames is plenty
+  if (stage === 'hall' && !sent && q > 0.96 && q < 1.04 && skipped < 2) { skipped++; return; }
+  const dt = Math.min(raw * (skipped + 1), 0.05);
+  clock += dt;
+  for (const i of [0, 1]) {
+    const sway = touch ? 0.35 * Math.sin(clock * (0.45 + i * 0.17)) : 0;
+    look[i] += (clamp(aim[i] + tilt[i] + sway, -1.2, 1.2) - look[i]) * (1 - Math.exp(-dt * 3.5));
+    if (touch && !grip) aim[i] *= Math.exp(-dt * 1.5);
+  }
+  if (!manual) S = stage === 'hall' ? hall(dt) : walk(dt);
+  else S = manual();
+  while (trail.length && clock - trail[trail.length - 1].t > 0.42) trail.pop();
+  if (trail.length > 2) S.wakes.push({ pts: trail.map((t) => t.p), s: trail.map((t) => Math.max(0, 1 - (clock - t.t) / 0.42)), width: 0.017 * trail[0].d, gain: 1.7 });
+  world.stepSparks(dt);
+  world.draw(S);
+  if (!skipped) tune(raw);
+  skipped = 0;
+}
+
+// Drop resolution on phones that can't keep up; put it back if that turns out not to be the reason.
+const pace = { avg: 1 / 60, n: 0, before: 0, done: false };
+function tune(raw) {
+  if (pace.done || raw > 0.25 || !rolling) return;
+  pace.avg = mix(pace.avg, raw, 0.06);
+  if (++pace.n < 50) return;
+  pace.n = 0;
+  if (pace.before && pace.avg > pace.before * 0.9) { world.quality /= 0.8; pace.done = true; return; }
+  pace.before = 0;
+  if (pace.avg > 1 / 45) {
+    if (world.quality < 0.55) { pace.done = true; return; }
+    pace.before = pace.avg;
+    world.quality *= 0.8;
+  }
+}
+
+/* ── Screen size and the on-screen keyboard ────────── */
+let shape = '';
+function fit() {
+  const now = [innerWidth, safeH(), canvas.clientHeight].join();
+  if (!world || now === shape) return;
+  shape = now;
+  world.resize(true);
+  journey.layout(world.aspect);
+}
+let later;
+addEventListener('resize', () => { clearTimeout(later); later = setTimeout(fit, 120); });
+const vv = window.visualViewport;
+const keys = () => street.style.setProperty('--keys', Math.max(0, Math.round(safeH() - vv.offsetTop - vv.height)) + 'px');
+if (vv) { vv.addEventListener('resize', keys); vv.addEventListener('scroll', keys); }
+
+/* ── Without WebGL: stills of the same two places ──── */
+function goFlat(why) {
+  if (flat) return;
+  if (why) console.warn('Showing stills instead of the live scene.', why);
+  flat = true;
+  html.classList.add('flat', 'live');
+  if (stage === 'boot') toStreet();
+  if (stage === 'street') html.classList.add('gate-on');
+  else html.classList.add('open', 'named');
+  if (stage === 'street' && known()) wait(1600).then(enter);
+}
+
+// the first frames are slow while the phone warms up; wait for a few good ones in a row
+async function steady() {
+  const end = performance.now() + 1500;
+  for (let last = performance.now(), good = 0; good < 5 && last < end;) {
+    await new Promise(requestAnimationFrame);
+    const now = performance.now();
+    good = now - last < 40 ? good + 1 : 0;
+    last = now;
+  }
+}
+
+/* ── Go ────────────────────────────────────────────── */
+setupRsvp({
+  passcode: () => typed,
+  onStep(card) {
+    const top = card.getBoundingClientRect().top;
+    if (top < 0 || top > innerHeight * 0.6) scrollBy({ top: top - 20, behavior: calm ? 'auto' : 'smooth' });
+  },
+  onDone(yes) {
+    sent = true;
+    if (yes && !calm && !flat) cheer = 6;
+    $('#rsvp').classList.add('sent');
+    scrollTo({ top: $('#rsvp').offsetTop, behavior: calm ? 'auto' : 'smooth' });
+  },
+});
+
+(async () => {
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  boot.style.setProperty('--w', (mix(0.40, 0.74, clamp((1.05 - innerWidth / safeH()) / 0.55)) * 100).toFixed(2) + 'vw');
+  world = await createWorld(canvas, { mobile: touch || innerWidth < 760, safe: safeH, onProgress: (p) => boot.style.setProperty('--p', p.toFixed(3)) });
+  if (!world) return goFlat('no WebGL2');
+  world.lost.then(() => goFlat('context lost'));
+  journey = createJourney(world);
+  await world.ready;
+  journey.setNames(await world.namesData);
+  fit();
+  world.hallReady.then(() => {
+    world.warm(journey.inside(3.2, 0, look, clock));                // compile the room's draw calls before the doors need them
+    hallIn = true;
+  }).catch(goFlat);
+  html.classList.add('warm');                                       // paint every panel once while the loading screen still covers it
+  await wait(140);
+  html.classList.remove('warm');
+  toStreet();
+  requestAnimationFrame(frame);
+  await steady();
+  html.classList.add('live');
+  await wait(calm ? 0 : 350);
+  rolling = true;
+})().catch(goFlat);
+
+if (location.hash === '#dbg') {
+  window.__dbg = {
+    get state() { return { stage, s, u, q, rate, hallIn, quality: world?.quality, size: world?.size, fps: 1 / pace.avg, flat }; },
+    street: (at) => { stage = 'street'; manual = () => journey.outside(at, look, clock, 0); html.classList.toggle('gate-on', at > LOCK + 0.4); },
+    hall: (at) => { if (stage !== 'hall') enter(); u = at; manual = () => { q = html.classList.contains('open') ? scrolled() : 0; return journey.inside(at, q, look, clock); }; html.classList.toggle('open', at > 5.2); html.classList.toggle('named', at > WRITE[1] - 0.3); },
+    play: () => { manual = false; }, seek: (at) => { s = at; }, get world() { return world; }, get S() { return S; },
+  };
+}
