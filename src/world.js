@@ -467,7 +467,6 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
   }
 
   // ── go ──
-  const lost = new Promise((r) => canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); r(); }, { once: true }));
   const extBin = track(1100, bin('ext'));
   const first = Promise.all([
     extBin.then(upload).then((p) => { part.ext = p; }),
@@ -498,7 +497,7 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
   hallReady.catch(() => {});             // whoever is waiting on it hears about it; nobody else needs to
 
   return {
-    gl, ready, hallReady, lost, photos, draw, resize, emit, stepSparks, namesData,
+    gl, ready, hallReady, photos, draw, resize, emit, stepSparks, namesData,
     // the spot `d` metres in front of the lens, under a point on the canvas (0…1 across, 0…1 down)
     point(x, y, c, d) {
       const v = M.view(c.eye, c.look, c.roll || 0), t = Math.tan(c.fov / 2), off = 1 - frame + frame * (c.shift || 0);

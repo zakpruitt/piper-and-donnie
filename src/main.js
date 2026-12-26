@@ -7,7 +7,7 @@ import { V, clamp, mix, smooth } from './gl.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const html = document.documentElement, canvas = $('#world'), boot = $('#boot'), street = $('#street'), gate = $('#gate'), pass = $('#pass'), inside = $('#inside'), veil = $('#veil'), probe = $('#safe');
+const html = document.documentElement, boot = $('#boot'), street = $('#street'), gate = $('#gate'), pass = $('#pass'), inside = $('#inside'), veil = $('#veil'), probe = $('#safe');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches;
 const safeH = () => probe.offsetHeight || innerHeight;            // height that shows even with the browser's toolbar out
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +36,8 @@ function dates({ date, rsvpBy }) {
 }
 
 /* ── State ─────────────────────────────────────────── */
-let world = null, journey = null, S = null, flat = false;
+let canvas = $('#world'), world = null, journey = null, S = null;
+let flat = false, asleep = false;      // showing stills for good, or only until the graphics are back
 let stage = 'boot';                    // boot → street → hall
 let s = 0, u = 0, q = 0, clock = 0;    // seconds down the street, seconds since the password, page scroll, wall clock
 let rolling = false, rate = 0, fling = 0, hurry = false, rush = false, hallIn = false, manual = false;
@@ -292,7 +293,8 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000;
   last = now;
-  if (flat || document.hidden || raw <= 0) return;
+  if (flat || asleep || document.hidden || raw <= 0) return;
+  if (world.gl.isContextLost()) return void revive();
   // behind the form everything is out of focus, so a third of the frames is plenty
   if (stage === 'hall' && !sent && q > 0.96 && q < 1.04 && skipped < 2) { skipped++; return; }
   const dt = Math.min(raw * (skipped + 1), 0.05);
@@ -342,6 +344,57 @@ addEventListener('resize', () => { clearTimeout(later); later = setTimeout(fit, 
 const vv = window.visualViewport;
 const keys = () => street.style.setProperty('--keys', Math.max(0, Math.round(safeH() - vv.offsetTop - vv.height)) + 'px');
 if (vv) { vv.addEventListener('resize', keys); vv.addEventListener('scroll', keys); }
+
+/* ── Building the world, sometimes more than once ──── */
+// false if the phone won't give us the graphics, or took them back halfway
+async function build() {
+  const w = await createWorld(canvas, { mobile: touch || innerWidth < 760, safe: safeH, onProgress: (p) => boot.style.setProperty('--p', p.toFixed(3)) });
+  if (!w) return false;
+  const j = createJourney(w);
+  await w.ready;
+  j.setNames(await w.namesData);
+  if (w.gl.isContextLost()) return false;
+  if (world) w.quality = world.quality;
+  world = w; journey = j; shape = ''; hallIn = false;
+  fit();
+  w.hallReady.then(() => {
+    if (w !== world) return;
+    w.warm(j.inside(3.2, 0, look, clock));                         // compile the room's draw calls before the doors need them
+    hallIn = true;
+  }).catch((e) => { if (w === world) goFlat(e); });
+  return true;
+}
+// on a clean canvas, because one that has lost its graphics can't be counted on to get them back
+async function rebuild(tries, pause = 0) {
+  for (; tries; tries--, pause = 700) {
+    await wait(pause);
+    const clean = canvas.cloneNode();
+    canvas.replaceWith(clean);
+    canvas = clean;
+    if (await build()) return true;
+  }
+  return false;
+}
+// Phones take the graphics back while a page is in the background, or when memory runs short.
+// Cover it with the stills if they've got as far as the invitation, or else the loading screen, and carry on from the same spot.
+let woke = -99;
+async function revive() {
+  if (clock - woke < 8) return goFlat('keeps losing the graphics');
+  asleep = true;
+  const open = html.classList.contains('open');
+  html.classList.toggle('flat', open);
+  html.classList.toggle('live', open);
+  try {
+    if (!await rebuild(3)) return goFlat("the graphics didn't come back");
+    if (stage === 'hall') await world.hallReady;
+  } catch (e) { return again(e); }
+  if (flat) return;
+  asleep = false; woke = clock;
+  html.classList.remove('flat');
+  html.classList.add('live');
+}
+// give the memory back on the way out, so the next visit isn't competing with this one for it; coming back rebuilds it
+addEventListener('pagehide', () => canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext());
 
 /* ── Without WebGL: stills of the same two places ──── */
 function goFlat(why) {
@@ -398,9 +451,8 @@ function again(why) {
 }
 // nobody gets left at the loading screen: if nothing has come in for a good while, something is stuck
 let idle = 0;
-const watch = setInterval(() => {
-  if (html.classList.contains('live')) return clearInterval(watch);
-  idle = document.hidden || silence() < 1500 ? 0 : idle + 1;
+setInterval(() => {
+  idle = html.classList.contains('live') || document.hidden || silence() < 1500 ? 0 : idle + 1;
   if (idle === 15) again('stuck while loading');
 }, 1000);
 
@@ -408,25 +460,16 @@ const watch = setInterval(() => {
   const site = settings().catch(() => ({})).then(setup);
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   boot.style.setProperty('--w', (mix(0.40, 0.74, clamp((1.05 - innerWidth / safeH()) / 0.55)) * 100).toFixed(2) + 'vw');
-  world = await createWorld(canvas, { mobile: touch || innerWidth < 760, safe: safeH, onProgress: (p) => boot.style.setProperty('--p', p.toFixed(3)) });
-  if (world) journey = createJourney(world);
+  const up = await build() || await rebuild(1, 500);
   await site;
-  if (!world) return goFlat('no WebGL2');
-  world.lost.then(() => goFlat('context lost'));
-  await world.ready;
-  journey.setNames(await world.namesData);
-  fit();
-  world.hallReady.then(() => {
-    world.warm(journey.inside(3.2, 0, look, clock));                // compile the room's draw calls before the doors need them
-    hallIn = true;
-  }).catch(goFlat);
+  if (!up) return goFlat('no WebGL2');
   html.classList.add('warm');                                       // paint every panel once while the loading screen still covers it
   await wait(140);
   html.classList.remove('warm');
   toStreet();
   requestAnimationFrame(frame);
   await steady();
-  html.classList.add('live');
+  if (!asleep) html.classList.add('live');
   await wait(calm ? 0 : 350);
   rolling = true;
 })().catch(again);

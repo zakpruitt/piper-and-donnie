@@ -50,11 +50,11 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 400; line-height: 1.08; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 
 /* ───────────── Loading ───────────── */
-.boot { position: fixed; inset: 0; z-index: 20; background: var(--ink); transition: opacity .45s ease, visibility 0s .45s; }
+.boot { position: fixed; inset: 0; z-index: 20; background: var(--ink); }
 .boot svg { position: absolute; left: 50%; top: 50vh; top: 50svh; width: var(--w, 74vw); overflow: visible; transform: translate(-50%, -50%); }
 .boot .empty { fill: rgba(227, 189, 124, .15); }
 .boot .full { fill: var(--gold); clip-path: inset(-5% -5% -5% calc((1 - var(--p, 0)) * 100%)); transition: clip-path .35s linear; }
-.live .boot { opacity: 0; visibility: hidden; }
+.live .boot { opacity: 0; visibility: hidden; transition: opacity .45s ease, visibility 0s .45s; }
 
 /* ───────────── Outside ───────────── */
 .street {
@@ -241,7 +241,7 @@ legend { font: 400 1.6rem/1.15 var(--serif); padding: 0; margin-bottom: 1rem; }
 .veil.on { opacity: 1; }
 
 /* ───────────── No WebGL: stills of the same places ───────────── */
-.flat #world { display: none; }
+.flat #world { visibility: hidden; }
 .flat { --street: url(assets/still-street-tall.webp); --hall: url(assets/still-hall-tall.webp); --arch: url(assets/still-arch-tall.webp); }
 .flat .street { background: var(--ink) var(--street) 50% 50% / cover; }
 .flat .hero { background: var(--hall) 50% 50% / cover; }
