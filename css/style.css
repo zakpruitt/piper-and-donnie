@@ -63,7 +63,8 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 400; line-height: 1.08; }
   visibility: hidden; opacity: 0; transition: opacity .35s, visibility 0s .35s;
 }
 .street:active { cursor: grabbing; }
-.at-street .street { visibility: visible; opacity: 1; transition: none; }
+.at-street .street, .waking .street { visibility: visible; opacity: 1; transition: none; }
+.waking .street { pointer-events: none; }
 .skip {
   position: absolute; right: .4rem; top: calc(.4rem + env(safe-area-inset-top));
   padding: 1.1rem 1.2rem; background: none; border: 0; cursor: pointer;
@@ -75,6 +76,7 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 400; line-height: 1.08; }
 .gate-on .skip { visibility: hidden; }
 
 .invited {
+  --drift: -5vh;
   position: absolute; left: 0; right: 0; top: calc(10.4% + env(safe-area-inset-top) * .5);
   text-align: center; font-size: clamp(2.3rem, 11.2vw, 5rem); line-height: 1;
   text-shadow: 0 2px 34px rgba(3, 5, 12, .9);
@@ -83,6 +85,9 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 400; line-height: 1.08; }
 }
 .invited em { color: var(--gold); }
 .gate-on .invited { opacity: 1; transform: none; transition: opacity .9s ease, transform 1.3s var(--out); }
+/* It stays while the spear wakes, drifting out of its way as the camera leans in, and goes when the spear goes. */
+.waking .invited { opacity: 1; transform: translateY(var(--drift)); transition: opacity .9s ease, transform .85s ease-in-out; }
+.at-hall:not(.waking) .invited { transform: translateY(calc(var(--drift) * 1.4)) scale(1.08); transition: opacity .35s, transform .5s ease-out; }
 
 .gate {
   position: absolute; left: 50%; bottom: calc(max(1.1rem, 3.4%) + env(safe-area-inset-bottom)); width: min(88vw, 430px);
@@ -247,7 +252,7 @@ legend { font: 400 1.6rem/1.15 var(--serif); padding: 0; margin-bottom: 1rem; }
 
 /* ───────────── Bigger screens ───────────── */
 @media (min-aspect-ratio: 1/1) {
-  .invited { top: auto; bottom: calc(max(1.1rem, 3.4%) + 60px + 2.6vh); font-size: clamp(2.2rem, 8.6vh, 5rem); text-shadow: 0 2px 26px rgba(3, 5, 12, .95), 0 0 60px rgba(3, 5, 12, .8); }
+  .invited { --drift: 6vh; top: auto; bottom: calc(max(1.1rem, 3.4%) + 60px + 2.6vh); font-size: clamp(2.2rem, 8.6vh, 5rem); text-shadow: 0 2px 26px rgba(3, 5, 12, .95), 0 0 60px rgba(3, 5, 12, .8); }
   .gate .err { bottom: auto; top: 50%; left: calc(100% + 1.2rem); right: auto; transform: translateY(-50%); white-space: nowrap; }
   .hero-copy { gap: .15rem; }
   .hero-sub { font-size: 1.5rem; }
@@ -266,11 +271,12 @@ legend { font: 400 1.6rem/1.15 var(--serif); padding: 0; margin-bottom: 1rem; }
 }
 /* tablets held upright: the roof comes up higher */
 @media (min-aspect-ratio: 3/5) and (max-aspect-ratio: 1/1) {
-  .invited { top: calc(5% + env(safe-area-inset-top) * .5); font-size: clamp(2.2rem, 7.4vw, 4.2rem); }
+  .invited { --drift: -1vh; top: calc(5% + env(safe-area-inset-top) * .5); font-size: clamp(2rem, 7.4vw, 4.2rem); }
 }
 /* a phone on its side */
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
   .invited { top: 11%; bottom: auto; left: calc(1.6rem + env(safe-area-inset-left)); right: auto; font-size: clamp(1.7rem, 4.4vw, 2.3rem); }
+  .waking .invited, .at-hall:not(.waking) .invited { transform: translateX(-.4rem) scale(.88); transform-origin: 0 50%; }
   .gate { width: min(60vw, 360px); }
   .gate .btn { min-height: 44px; }
   .hero { justify-items: end; }

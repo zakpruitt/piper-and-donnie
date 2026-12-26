@@ -41,6 +41,8 @@ let rolling = false, rate = 0, fling = 0, hurry = false, rush = false, hallIn = 
 let sent = false, clear = 0, cheer = 0;  // RSVP is in: the room comes into focus, and the fountains go if they're coming
 let grip = null;                       // finger or mouse button held on the street
 let stir = 0, tapped = -9;             // how much the typing has woken the spear, and when the last letter went in
+let held = 0, near = 0;                // how long we've stood at the doors, and how far the camera has crept up on them
+const READ = 2.8;                      // someone who has already given the password still gets this long with "You're invited"
 const look = [0, 0], aim = [0, 0], tilt = [0, 0];
 
 /* ── Password ──────────────────────────────────────── */
@@ -69,8 +71,8 @@ gate.addEventListener('submit', (e) => {
 /* ── Moving between the two halves ─────────────────── */
 function toStreet() {
   stage = 'street';
-  s = calm ? OUT_END : 0; rate = fling = 0; hurry = false;
-  html.classList.remove('at-hall', 'open', 'named', 'gate-on');
+  s = calm ? OUT_END : 0; rate = fling = held = near = 0; hurry = false;
+  html.classList.remove('at-hall', 'waking', 'open', 'named', 'gate-on');
   html.classList.add('at-street');
   html.classList.toggle('known', known());
   scrollTo(0, 0);
@@ -83,6 +85,7 @@ async function enter() {
   u = calm ? IN_END : 0; q = 0; rush = false;
   html.classList.remove('at-street', 'gate-on');
   html.classList.add('at-hall');
+  if (!calm && !flat) html.classList.add('waking');                 // "You're invited" stays until the spear tears loose
   inside.focus({ preventScroll: true });
   scrollTo(0, 0);
   if (calm || flat) { html.classList.add('open', 'named'); await wait(60); veil.classList.remove('on'); }
@@ -236,8 +239,10 @@ function walk(dt) {
     if (on && !touch && !known()) pass.focus({ preventScroll: true });
     if (!on) pass.blur();
   }
-  if (s >= OUT_END && known() && !grip) enter();
-  const f = journey.outside(s, look, clock, rate + fling, stir, clock - tapped);
+  near = clamp(near + (on ? dt / 6 : -dt * 2));
+  held = rolling && s >= OUT_END && !grip ? held + dt : 0;
+  if (held > READ && known()) enter();
+  const f = journey.outside(s, look, clock, rate + fling, stir, clock - tapped, near);
   if (s > 1.4 && s < LOCK) shed(f, dt, s > WIN_S[5] + 0.4 ? 380 : 210); else nose = null;
   if (s > was) journey.A.kindle.forEach((k, i) => {
     if (s > k && s < k + CATCH) light(f, dt, PHOTOS[i], (s - k) / CATCH);
@@ -249,12 +254,13 @@ function walk(dt) {
 function hall(dt) {
   const was = u;
   u += dt * (!hallIn ? clamp((0.4 - u) * 6) : rush ? 4.5 : 1);                       // the spear strains at its brackets while the room is still loading
+  if (u > WAKE && html.classList.contains('waking')) html.classList.remove('waking');
   if (u > FREE && !html.classList.contains('open')) html.classList.add('open');
   if (u > WRITE[1] - 0.3 && !html.classList.contains('named')) html.classList.add('named');
   const goal = html.classList.contains('open') ? scrolled() : 0;
   q += (goal - q) * (1 - Math.exp(-dt * 10));
   arrive(smooth(q, 1.76, 1.95));
-  const f = journey.inside(u, q, look, clock), A = journey.A;
+  const f = journey.inside(u, q, look, clock, near), A = journey.A;
   if (u < WAKE) drip(dt, 30 + 330 * (u / WAKE) ** 3, loosen);
   else if (u < WRITE[0] - 0.15) shed(f, dt, 420);
   if (was < WAKE && u >= WAKE) breakFree();
@@ -341,11 +347,12 @@ function goFlat(why) {
   if (flat) return;
   if (why) console.warn('Showing stills instead of the live scene.', why);
   flat = true;
+  html.classList.remove('waking');
   html.classList.add('flat', 'live');
   if (stage === 'boot') toStreet();
   if (stage === 'street') html.classList.add('gate-on');
   else html.classList.add('open', 'named');
-  if (stage === 'street' && known()) wait(1600).then(enter);
+  if (stage === 'street' && known()) wait(3000).then(enter);
 }
 
 // the first frames are slow while the phone warms up; wait for a few good ones in a row
@@ -403,7 +410,7 @@ if (location.hash === '#dbg') {
   window.__dbg = {
     get state() { return { stage, s, u, q, rate, hallIn, quality: world?.quality, size: world?.size, fps: 1 / pace.avg, flat }; },
     street: (at) => { stage = 'street'; manual = () => journey.outside(at, look, clock, 0); html.classList.toggle('gate-on', at > LOCK + 0.4); },
-    hall: (at) => { if (stage !== 'hall') enter(); u = at; manual = () => { q = html.classList.contains('open') ? scrolled() : 0; return journey.inside(at, q, look, clock); }; html.classList.toggle('open', at > FREE); html.classList.toggle('named', at > WRITE[1] - 0.3); },
+    hall: (at) => { if (stage !== 'hall') enter(); u = at; manual = () => { q = html.classList.contains('open') ? scrolled() : 0; return journey.inside(at, q, look, clock); }; html.classList.toggle('waking', at <= WAKE); html.classList.toggle('open', at > FREE); html.classList.toggle('named', at > WRITE[1] - 0.3); },
     at: { LOCK, OUT_END, WRITE, IN_END, WIN_S, DOORS, FREE }, play: () => { manual = false; }, seek: (at) => { s = at; }, get world() { return world; }, get S() { return S; },
   };
 }

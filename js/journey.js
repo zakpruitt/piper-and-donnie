@@ -345,6 +345,7 @@ export function createJourney(world) {
   function glint(p, r, gain, turn = 0, ray = 1.1) { if (gain > 0.01) S.flares.push({ p, r, gain, turn, ray }); }
 
   const vel = (f, t) => (f(t + 0.02) - f(t - 0.02)) / 0.04;
+  const creep = (k) => 1 - (1 - k) ** 2;                          // the camera never quite stops at the doors: `near` 0 … 1 is how far it has crept up
 
   // look = [x, y] from the pointer or a tilting phone: slide sideways, keep the subject put
   function lens(eye, yaw, pitch, roll, fov, shift, look, hold, give, speed) {
@@ -356,7 +357,7 @@ export function createJourney(world) {
 
   // ── outside ──
   // `stir`: how much the typing has woken it, `since`: seconds since the last letter
-  function outside(s, look, t, rate = 1, stir = 0, since = 9) {
+  function outside(s, look, t, rate = 1, stir = 0, since = 9, near = 0) {
     s = clamp(s, 0, OUT_END);
     S.time = t; S.wakes = []; S.flares = []; S.frames = [];
     const eye = [A.ox(s), A.oy(s), A.oz(s)], yaw = A.oyaw(s);
@@ -365,7 +366,7 @@ export function createJourney(world) {
     const calm = 0.006 + 0.012 * smooth(s, 1.2, 2.2) * (1 - smooth(s, 3, 4)), sh = (a, b) => Math.sin(t * a) * Math.sin(t * b);
     eye[1] += sh(1.3, 0.7) * calm; eye[2] += sh(1.7, 0.9) * calm + hit * 0.08 * Math.sin(k * 70);
     const fwd = vel(A.ox, s) * Math.cos(yaw) + vel(A.oy, s) * Math.sin(yaw);
-    lens(eye, yaw, A.opit(s) + hit * 0.007 * Math.sin(k * 58), A.oroll(s) + hit * 0.008 * Math.sin(k * 49), A.ofov(s), A.oshift(s),
+    lens(eye, yaw, A.opit(s) + hit * 0.007 * Math.sin(k * 58), A.oroll(s) + hit * 0.008 * Math.sin(k * 49), A.ofov(s) - 0.045 * creep(near), A.oshift(s) - 0.03 * creep(near),
       look, mix(mix(14, A.track + 0.4, tracking), A.poster, end), mix(0.35, 0.16, tracking) + 0.4 * end, Math.max(0, fwd * rate));
     const slide = vel(A.ox, s) * rate;
     S.pan = [clamp(Math.sign(slide) * Math.max(0, Math.abs(slide) - 1.6 * PACE) * tracking * 0.011 / A.runW, -0.14, 0.14), 0];      // blurs when it's rushed, not at its own pace
@@ -408,10 +409,11 @@ export function createJourney(world) {
   }
 
   // ── inside ── u: seconds since the password, q: page scroll (0 names, 1 form, 2 the last view)
-  function inside(u, q, look, t) {
+  function inside(u, q, look, t, near = 0) {
     S.time = t; S.wakes = []; S.flares = []; S.frames = [];
     const w = clamp(u, 0, IN_END);
-    let y = A.iy(w), z = A.iz(w), shift = A.ishift(w), blur = 0, dim = 1;
+    const crept = creep(near) * (1 - smooth(u, 0, 0.85));
+    let y = A.iy(w), z = A.iz(w), shift = A.ishift(w) - 0.03 * crept, blur = 0, dim = 1;
     const form = smooth(q, 0.10, 0.95), out = smooth(q, 1.08, 1.96), rise = smooth(out, 0.62, 1);
     if (q > 0) {
       y = mix(mix(y, 12.4, form), A.last.y, ease.inOut(out) * 0.6 + out * 0.4);
@@ -421,7 +423,7 @@ export function createJourney(world) {
     }
     const outdoors = y < -0.35;
     S.pan = [0, 0];
-    lens([Math.sin(t * 1.1) * Math.sin(t * 0.63) * 0.006, y, z + Math.sin(t * 0.9) * 0.004], Math.PI / 2, 0, 0, q > 0 ? 0 : A.ifov(w), shift,
+    lens([Math.sin(t * 1.1) * Math.sin(t * 0.63) * 0.006, y, z + Math.sin(t * 0.9) * 0.004], Math.PI / 2, 0, 0, q > 0 ? 0 : A.ifov(w) - 0.045 * crept, shift,
       look, outdoors ? 14 : Math.max(4, 25.6 - y), outdoors ? 0.5 : 0.30, q > 0 ? 0 : Math.max(0, vel(A.iy, w)));
 
     const home = q > 1.5;                                        // by the time we look up, it is back above the sign
