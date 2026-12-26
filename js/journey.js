@@ -217,8 +217,8 @@ export function createJourney(world) {
 
   // ── where the spear flies ── `half` is half the picture's width out where it glides
   function layRoutes(half) {
-    // outside: down the street, past the windows like a swallow (under each sill, up between them), then up the front of the building
-    const step = 0.825, swell = Array.from({ length: 25 }, (_, i) => { const a = (i - 3) * Math.PI / 2, k = Math.min(1, (i + 1) / 3) * Math.cos(a); return [WIN_X[0] + (i - 3) * step, -0.78 + 0.12 * k, 1.02 - 0.24 * k]; });
+    // outside: down the street, straight past the windows with a slight float (lowest under each sill), then up the front of the building
+    const step = 0.825, swell = Array.from({ length: 25 }, (_, i) => { const a = (i - 3) * Math.PI / 2, k = Math.min(1, (i + 1) / 3) * Math.cos(a); return [WIN_X[0] + (i - 3) * step, -0.72 + 0.03 * k, 0.85 - 0.06 * k]; });
     const out = route([[START_X + A.introD - 1.5, LANE, 1.22], [-56.5, LANE + 0.25, 1.72], [-47, -8.5, 2.5], [-38, -6.9, 2.4], [-31.5, -4.4, 2.1], [-27, -2.1, 1.45],
       ...swell, [-1.85, -1.25, 1.95], [-0.8, -1.95, 3.4], [0.1, -2.4, 5.0], [0.62, -2.6, 6.6], [0.75, -2.6, 8.2], [0.75, -2.6, 9.8]], 9);
     const size = Math.min(3.0, 1.62 * half), nose = half * mix(0.44, 0.60, A.tall), top = out.mark[34] - 0.9;       // whole spear in the picture, tip right of the middle
@@ -229,9 +229,9 @@ export function createJourney(world) {
       [0.95, 0, 2], [1.25, (a - 10.4) * 0.20], [1.65, (a - 10.4) * 0.63], [2.15, a - 10.4], [2.6, a - 6.1], [3.2, a - 2.75], [3.95, a, pace], [PASS + 0.15, b, pace], [LOOSE, out.flown(top), 6]]);
     A.out = out;
     A.along = (s) => out.place(flight(s));
-    // half a turn from one window to the next, broadside at each
-    const turns = 4 * Math.PI, last = turns + 5 * Math.PI, full = 2 * Math.PI;
-    A.roll = curve([[0.95, 0.9, 7.5], [2.6, 10.4], ...WIN_S.map((t, i) => [t, turns + i * Math.PI, 0.7]), [LOOSE, last + (((out.flat(top) - last) % full) + full) % full, 0]]);
+    // rolls as it comes down the street, then holds itself broadside past the pictures, only just rocking
+    const broad = 3 * Math.PI, rock = 0.14, full = 2 * Math.PI;
+    A.roll = curve([[0.95, 0.9, 7.5], [2.6, broad - 0.7], [WIN_S[0] - 0.8, broad, 0], ...WIN_S.map((t, i) => [t, broad + (i % 2 ? rock : -rock), 0]), [LOOSE, broad + (((out.flat(top) - broad) % full) + full) % full, 0]]);
     // when the tip, as the camera sees it, reaches the edge of each window
     A.kindle = WIN_X.map((w, i) => { for (let s = WIN_S[i] - 1.2; ; s += 0.01) { const o = out.ride(A.along(s)), tip = V.mad(o.c, Q.axes(o.q)[0], -o.len / 2), eye = A.ox(s); if (s > WIN_S[i] || eye + (tip[0] - eye) * A.track / (A.track + tip[1]) > w - 0.8) return s; } });
 
