@@ -194,7 +194,9 @@ function walk(dt) {
   rate += ((grip || !rolling ? 0 : hurry ? 10 : 1) - rate) * (1 - Math.exp(-dt * (hurry ? 4 : 7)));
   s = clamp(s + dt * (rate + fling), 0, OUT_END);
   fling *= Math.exp(-dt * 5);
-  if (s > WIN_S[5] - 0.9) hurry = false;                           // Skip runs ahead to here; the climb and the landing play as they are
+  const past = s > WIN_S[5] - 0.9;                                 // Skip runs ahead to here; the climb and the landing play as they are
+  if (past) hurry = false;
+  if (past !== html.classList.contains('past')) html.classList.toggle('past', past);
   if (was < LOCK && s >= LOCK) settle();
   const on = s > LOCK + 0.4;
   if (on !== html.classList.contains('gate-on')) {

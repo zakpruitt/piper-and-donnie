@@ -70,7 +70,8 @@ h1, h2, h3 { font-family: var(--serif); font-weight: 400; line-height: 1.08; }
   font: 600 .68rem/1 var(--sans); letter-spacing: .3em; text-transform: uppercase; color: rgba(246, 241, 232, .75);
   opacity: 0; transition: opacity .5s;
 }
-.live.at-street:not(.gate-on) .skip { opacity: 1; transition-delay: .8s; }
+.live.at-street:not(.gate-on):not(.past) .skip { opacity: 1; transition-delay: .8s; }
+.past .skip { pointer-events: none; }
 .gate-on .skip { visibility: hidden; }
 
 .invited {
