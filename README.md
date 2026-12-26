@@ -1,7 +1,7 @@
 # Piper & Donovan
 
 Wedding invitation and RSVP page: a walk down the street to SqWires, through the doors, and up the hall.
-Live at https://zakpruitt.github.io/piper-and-donnie/
+Live at https://zakpruitt.github.io/piper-and-donovan/
 
 Plain HTML, CSS and WebGL2. No build step and no libraries; push to `main` and GitHub Pages serves it.
 
