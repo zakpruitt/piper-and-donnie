@@ -1,6 +1,6 @@
 // Ties the page to the world: loading, the walk, the password, scrolling and touch.
-import { createWorld } from './world.js';
-import { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S } from './journey.js';
+import { createWorld, PHOTOS } from './world.js';
+import { createJourney, OUT_END, IN_END, LOCK, WRITE, WIN_S, DOORS, FREE } from './journey.js';
 import { setupRsvp } from './rsvp.js';
 import { V, clamp, mix, smooth } from './gl.js';
 
@@ -160,16 +160,29 @@ addEventListener('deviceorientation', (e) => {                    // Android; iP
 });
 
 /* ── Sparks ────────────────────────────────────────── */
-function slam() {
-  buzz(35);
-  for (let i = 0; i < 150; i++) {
-    const x = i % 3 ? rand(-2.1, 2.1) : (i % 2 ? 1.35 : -1.35) + rand(-0.05, 0.05);
-    world.emit([x, -0.34, 8.42 + rand(-0.05, 0.05)], [x * 0.5 + rand(-1.8, 1.8), rand(-4.5, -0.4), rand(-1.5, 4)], { life: rand(0.4, 1.5), size: rand(0.012, 0.03), floor: 0.15, col: [7, 3.7, 1.2] });
-  }
+// home on its brackets: the last of the dust drifts down past the sign
+function settle() {
+  buzz(12);
+  for (let i = 0; i < 90; i++) world.emit([rand(-2.1, 2.1), rand(-0.5, -0.3), 8.42 + rand(-0.06, 0.06)], [rand(-0.25, 0.25), rand(-0.5, 0), rand(-0.5, 0.35)], { life: rand(0.8, 2.4), size: rand(0.010, 0.022), drag: 1.1, grav: 0.35, col: [6, 3.7, 1.4], twinkle: rand(8, 20) });
 }
-function burst() {
-  buzz(25);
-  for (let i = 0; i < 110; i++) world.emit([rand(-0.12, 0.12), -0.1, rand(0.3, 2.9)], [rand(-3.2, 3.2), rand(-4, 5), rand(-0.6, 2.6)], { life: rand(0.3, 1.1), size: rand(0.006, 0.014), floor: 0.16, col: [7, 3.7, 1.2] });
+// gold dust: it streams off the spear, and a handful goes to each picture as the spear lights it
+const puff = (r) => [rand(-r, r), rand(-r, r), rand(-r, r)];
+let nose = null;
+function shed(f, dt, perSecond) {
+  const { a, b } = f.spear, far = clamp(V.len(V.sub(a, f.cam.eye)) / 2.5, 1, 6) ** 0.6, v = nose ? V.mul(V.sub(a, nose), 1 / Math.max(dt, 0.004)) : [0, 0, 0], drift = 0.22 * Math.min(1, 9 / (V.len(v) || 1));
+  nose = a;
+  drip(dt, perSecond, () => world.emit(V.add(V.mix(a, b, Math.random() ** 1.6), puff(0.03 * far)), V.add(V.mul(v, drift), puff(0.20 * far)),
+    { life: rand(0.6, 1.8), size: rand(0.0035, 0.0085) * far, col: [6, 3.7, 1.4], drag: 1.5, grav: -0.10, twinkle: rand(9, 24) }));
+}
+function light(f, dt, photo, p) {
+  const { c } = world.photos[photo];
+  drip(dt, 170, () => {
+    // out to wherever the light is about to be, spreading from the corner it came in at
+    const r = p * 2.6 + rand(0.2, 1.3), way = rand(0, 1.57), x = r * Math.cos(way) - 0.62, z = r * Math.sin(way) - 1.0;
+    if (x > 0.68 || z > 0.95) return;
+    const from = V.add(V.mix(f.spear.a, f.spear.b, rand(0, 0.12)), puff(0.05)), drag = rand(1.8, 3.6);
+    world.emit(from, V.add(V.mul(V.sub([c[0] + x, rand(-0.30, -0.10), c[2] + z], from), drag), puff(0.3)), { life: rand(0.7, 1.9), size: rand(0.004, 0.009), col: [7, 4.2, 1.6], drag, grav: -0.05, twinkle: rand(10, 26) });
+  });
 }
 let owed = 0;
 const drip = (dt, perSecond, fn) => { owed += dt * perSecond; for (; owed >= 1; owed--) fn(); };
@@ -181,8 +194,8 @@ function walk(dt) {
   rate += ((grip || !rolling ? 0 : hurry ? 10 : 1) - rate) * (1 - Math.exp(-dt * (hurry ? 4 : 7)));
   s = clamp(s + dt * (rate + fling), 0, OUT_END);
   fling *= Math.exp(-dt * 5);
-  if (hurry && s > WIN_S[5] - 0.9) hurry = false;                  // run ahead, then watch it land
-  if (was < LOCK && s >= LOCK) slam();
+  if (s > WIN_S[5] - 0.9) hurry = false;                           // Skip runs ahead to here; the climb and the landing play as they are
+  if (was < LOCK && s >= LOCK) settle();
   const on = s > LOCK + 0.4;
   if (on !== html.classList.contains('gate-on')) {
     html.classList.toggle('gate-on', on);
@@ -190,18 +203,20 @@ function walk(dt) {
     if (!on) pass.blur();
   }
   if (s >= OUT_END && known() && !grip) enter();
-  return journey.outside(s, look, clock, rate + fling);
+  const f = journey.outside(s, look, clock, rate + fling);
+  if (s > 2.4 && s < LOCK) shed(f, dt, s > WIN_S[5] + 0.4 ? 260 : 120); else nose = null;
+  if (s > was) journey.A.kindle.forEach((k, i) => { if (s > k && s < k + 0.55) light(f, dt, PHOTOS[i], (s - k) / 0.85); });
+  return f;
 }
 function hall(dt) {
-  const was = u;
-  u += dt * (!hallIn && u > 0.3 ? clamp((0.62 - u) * 3) : rush ? 4.5 : 1);         // waits at the doors if the room is still loading
-  if (was < 0.84 && u >= 0.84) burst();
-  if (u > 5.2 && !html.classList.contains('open')) html.classList.add('open');
+  u += dt * (!hallIn ? clamp((0.14 - u) * 9) : rush ? 4.5 : 1);                      // the spear stirs but stays put while the room is still loading
+  if (u > FREE && !html.classList.contains('open')) html.classList.add('open');
   if (u > WRITE[1] - 0.3 && !html.classList.contains('named')) html.classList.add('named');
   const goal = html.classList.contains('open') ? scrolled() : 0;
   q += (goal - q) * (1 - Math.exp(-dt * 10));
   arrive(smooth(q, 1.76, 1.95));
   const f = journey.inside(u, q, look, clock), A = journey.A;
+  if (u > 0.05 && u < WRITE[0] - 0.15) shed(f, dt, hallIn ? 330 : 90);
   if (f.nib) drip(dt, 130, () => world.emit(f.nib, [rand(-0.4, 0.4), rand(-0.5, 0.15), rand(-0.25, 0.8)], { life: rand(0.45, 1.2), size: rand(0.003, 0.006), grav: 2.8, floor: 0.2 }));
   const x = Math.min(2.3, 0.80 * A.name.d * A.th);
   if (u > WRITE[1] + 0.1 && u < WRITE[1] + 1.7 && q < 0.3) drip(dt, 360, () => fountain(Math.random() < 0.5 ? -x : x, A.name.y, 6.2));
@@ -346,7 +361,7 @@ if (location.hash === '#dbg') {
   window.__dbg = {
     get state() { return { stage, s, u, q, rate, hallIn, quality: world?.quality, size: world?.size, fps: 1 / pace.avg, flat }; },
     street: (at) => { stage = 'street'; manual = () => journey.outside(at, look, clock, 0); html.classList.toggle('gate-on', at > LOCK + 0.4); },
-    hall: (at) => { if (stage !== 'hall') enter(); u = at; manual = () => { q = html.classList.contains('open') ? scrolled() : 0; return journey.inside(at, q, look, clock); }; html.classList.toggle('open', at > 5.2); html.classList.toggle('named', at > WRITE[1] - 0.3); },
-    play: () => { manual = false; }, seek: (at) => { s = at; }, get world() { return world; }, get S() { return S; },
+    hall: (at) => { if (stage !== 'hall') enter(); u = at; manual = () => { q = html.classList.contains('open') ? scrolled() : 0; return journey.inside(at, q, look, clock); }; html.classList.toggle('open', at > FREE); html.classList.toggle('named', at > WRITE[1] - 0.3); },
+    at: { LOCK, OUT_END, WRITE, IN_END, WIN_S, DOORS, FREE }, play: () => { manual = false; }, seek: (at) => { s = at; }, get world() { return world; }, get S() { return S; },
   };
 }

@@ -254,8 +254,8 @@ uniform mat4 uVP;uniform vec3 uC;uniform vec2 uH;out vec3 vW;out vec2 vU;
 void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1);vU=c;vW=uC+vec3((c.x*2.-1.)*uH.x,0.,(c.y*2.-1.)*uH.y);gl_Position=uVP*vec4(vW,1.);}`,
   fs: `
 in vec3 vW;in vec2 vU;out vec4 o;
-uniform sampler2D tP,tD;uniform vec3 uEye,uTint;uniform vec2 uH;uniform float uOn,uAmp,uClip,uShade,uExp,uSat;
-${FOG}${TONE}
+uniform sampler2D tP,tD;uniform vec3 uEye,uFrom;uniform vec2 uH;uniform float uOn,uAmp,uClip,uShade,uExp,uSat,uTime;   // uFrom: where the light starts (x, z), how far it has to spread
+${HASH}${FOG}${TONE}
 void main(){
   if(vW.z<uClip)discard;
   vec3 v=vW-uEye;vec2 sl=v.xz/max(v.y,.2)/(uH*2.);
@@ -269,8 +269,13 @@ void main(){
   }
   vec3 c=untone(texture(tP,vec2(uv.x,1.-uv.y)).rgb*.945,uSat)/uExp;
   vec2 e=smoothstep(vec2(0.),vec2(.07,.05),vU)*smoothstep(vec2(0.),vec2(.07,.05),1.-vU);
-  float sh=mix(1.,e.x*e.y,uShade);
-  o=vec4(fog(c*uTint*uOn*sh,vW,uEye),1.);
+  c*=mix(1.,e.x*e.y,uShade);
+  if(uOn<1.){ // the spear's light runs across it: bright edge, hot just behind, then the picture as it is
+    vec2 p=vW.xz;float k=uOn*1.45-distance(p,uFrom.xy)/uFrom.z-.10*vn(p*5.+uTime*.7)-.06*vn(p*17.-uTime),go=smoothstep(0.,.05,uOn)*(1.-smoothstep(.72,1.,uOn));
+    vec2 g=p*64.;float gold=(exp(-k*k*420.)*.55+exp(-k*k*90.)*6.5*pow(h21(floor(g)+floor(uTime*18.)),22.)*smoothstep(.5,.12,length(fract(g)-.5)))*go;
+    c=c*mix(vec3(.010,.015,.027),vec3(1.+1.3*exp(-max(k,0.)*8.)*go),smoothstep(0.,.15,k))+vec3(1.,.55,.18)*gold;
+  }
+  o=vec4(fog(c,vW,uEye),1.);
 }`,
 };
 
@@ -306,12 +311,13 @@ void main(){
   if(vW.z<uClip)discard;
   vec3 N=normalize(vN),V=normalize(uEye-vW);if(dot(N,V)<0.)N=-N;
   vec3 r=reflect(-V,N);float f=pow(1.-max(dot(N,V),0.),5.);
-  vec3 g=vec3(1.,.70,.31);float rough=vP<.5?.0:vP<1.5?.25:vP<2.5?.05:1.;
+  vec3 g=vec3(1.,.66,.25);float rough=vP<.5?.0:vP<1.5?.25:vP<2.5?.05:1.;
   vec3 e=mix(env(r),env(N)*.8,rough);
   vec3 c=e*mix(g,vec3(1.),f)*(vP>2.5?.35:1.25)*uAmb;
   if(vP>2.5)c*=vec3(.55,.34,.24)*(1.+.3*sin(vL.x*2600.));
   float tip=smoothstep(.45,.0,vL.x);
-  c+=vec3(1.,.47,.13)*uGlow*(.10+1.1*f+.55*tip*(vP<.5?1.:.4));
+  float rim=pow(1.-max(dot(N,V),0.),1.6);
+  c+=vec3(1.,.47,.13)*uGlow*(.06+1.1*f+tip*(vP<.5?1.:.4)*(.10+1.15*rim));
   c+=vec3(1.,.75,.4)*uGlow*.9*smoothstep(.05,0.,abs(vL.x-uRise));
   o=vec4(c,1.);
 }`,
@@ -356,10 +362,11 @@ out vec2 vP;out vec4 vC;
 void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
 vec4 a=uVP*vec4(aP.xyz,1.),b=uVP*vec4(aP.xyz-aV,1.);
 vec2 asp=vec2(uRes.x/uRes.y,1.);vec2 d=(a.xy/a.w-b.xy/b.w)*asp;float l=length(d);d=l>1e-4?d/l:vec2(1,0);
-float r=max(aP.w/a.w,1.1/uRes.y);
+float r=clamp(aP.w/a.w,1.1/uRes.y,.008);
 vec4 q=c.x>0.?a:b;if(a.w<.1||b.w<.1){gl_Position=vec4(2,2,2,1);return;}
 q.xy+=(d*c.x+vec2(-d.y,d.x)*c.y)*r/asp*q.w;
-vP=vec2(c.x*(1.+l/(2.*r)),c.y);vC=vec4(aC.rgb,l/(2.*r));gl_Position=q;}`,
+vP=vec2(c.x*(1.+l/(2.*r)),c.y);vC=vec4(aC.rgb*smoothstep(.4,2.,a.w),l/(2.*r));      // motes right at the lens stay small and faint
+gl_Position=q;}`,
   fs: `
 in vec2 vP;in vec4 vC;out vec4 o;
 void main(){float x=max(abs(vP.x)-vC.a,0.);float d=length(vec2(x,vP.y));float a=max(0.,1.-d);o=vec4(vC.rgb*a*a,1.);}`,
@@ -400,7 +407,7 @@ o=vec4(c/16.*uA,1.);}`,
 export const final = {
   vs: FULL,
   fs: `in vec2 vU;out vec4 o;
-uniform sampler2D tS,tB,tF;uniform vec2 uRes,uVan,uPan;uniform float uExp,uBloom,uBlur,uSpeed,uTime,uVig,uFade,uFlash,uSat;
+uniform sampler2D tS,tB,tF;uniform vec2 uRes,uVan,uPan;uniform float uExp,uBloom,uBlur,uSpeed,uTime,uVig,uFade,uSat;
 ${HASH}${TONE}
 void main(){
   vec2 d=vU-uVan;vec3 c;
@@ -413,7 +420,6 @@ void main(){
   if(uBlur>.001)c=mix(c,texture(tF,vU).rgb,uBlur);
   c=mix(c,b,uBloom);
   c*=uExp*(1.-uVig*smoothstep(.25,1.05,length((vU-uVan)*vec2(.92,1.12))*1.25));
-  c+=vec3(1.,.72,.42)*uFlash;
   c=tone(c,uSat);
   float g=h21(gl_FragCoord.xy+fract(uTime*7.)*91.)-.5;
   c+=g*.022*(1.-.5*dot(c,vec3(.33)));

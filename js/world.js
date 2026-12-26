@@ -7,7 +7,6 @@ const { V, M } = G;
 const BASE = 'assets/world/';
 export const PHOTOS = ['dublin', 'guinness', 'hot-chocolate', 'causeway-camera', 'causeway-kiss', 'ring'];
 const HINGE = { doorL: [-1.82, 0.19], doorR: [1.82, 0.19] };
-const WHITE = [1, 1, 1];
 // where the framed prints hang in the hall: side, y, y, in the order tools/prints.py packs them
 const PRINTS = [[-1, 2.4], [1, 6.4], [-1, 10.4], [1, 14.4], [-1, 18.4], [1, 22.3]].flatMap(([side, y]) => [[side, y - 0.62], [side, y + 0.62]]);
 
@@ -227,7 +226,7 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
       },
     };
   }
-  const wake = ribbon(80, gl.DYNAMIC_DRAW);
+  const wakes = [];                 // one ribbon for each light trail in the air
   let names = null;
 
   // ── sparks ──
@@ -238,19 +237,36 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
   gl.bufferData(gl.ARRAY_BUFFER, sf.byteLength, gl.DYNAMIC_DRAW);
   [[4, 0], [3, 16], [4, 28]].forEach(([n, off], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, off); gl.vertexAttribDivisor(i, 1); });
   gl.bindVertexArray(null);
-  const emit = (p, v, { life = 1, size = 0.012, col = [6, 3.2, 1.1], drag = 1.2, grav = 4.5, floor = -9 } = {}) => {
+  const emit = (p, v, { life = 1, size = 0.012, col = [6, 3.2, 1.1], drag = 1.2, grav = 4.5, floor = -9, twinkle = 0 } = {}) => {
     if (sp.length >= MAXS) sp.shift();
-    sp.push({ p: [...p], v: [...v], t: 0, life, size, col, drag, grav, floor });
+    sp.push({ p: [...p], v: [...v], t: 0, life, size, col, drag, grav, floor, twinkle });
   };
   function stepSparks(dt) {
-    for (let i = sp.length - 1; i >= 0; i--) {
-      const s = sp[i];
-      if ((s.t += dt) > s.life) { sp.splice(i, 1); continue; }
-      const k = Math.exp(-s.drag * dt);
-      s.v = [s.v[0] * k, s.v[1] * k, s.v[2] * k - s.grav * dt];
-      s.p = V.mad(s.p, s.v, dt);
-      if (s.p[2] < s.floor) { s.p[2] = s.floor; s.v[2] *= -0.35; }
+    let n = 0;
+    for (const s of sp) {
+      if ((s.t += dt) > s.life) continue;
+      const { p, v } = s, k = Math.exp(-s.drag * dt);
+      v[0] *= k; v[1] *= k; v[2] = v[2] * k - s.grav * dt;
+      p[0] += v[0] * dt; p[1] += v[1] * dt; p[2] += v[2] * dt;
+      if (p[2] < s.floor) { p[2] = s.floor; v[2] *= -0.35; }
+      sp[n++] = s;
     }
+    sp.length = n;
+  }
+  // everything that is rebuilt each frame goes up once, then the reflection and the picture both use it
+  function refill(S) {
+    S.wakes.forEach((w, i) => (wakes[i] ||= ribbon(80, gl.DYNAMIC_DRAW)).fill([w]));
+    if (!sp.length) return;
+    let o = 0;
+    for (const { p, v, t, life, size, col, twinkle } of sp) {
+      const a = 1 - t / life, f = Math.min(1, t * 30) * a * a * (twinkle ? 0.55 + 0.45 * Math.sin(t * twinkle + life * 40) : 1);
+      sf[o] = p[0]; sf[o + 1] = p[1]; sf[o + 2] = p[2]; sf[o + 3] = size;
+      sf[o + 4] = v[0] * 0.022; sf[o + 5] = v[1] * 0.022; sf[o + 6] = v[2] * 0.022;
+      sf[o + 7] = col[0] * f; sf[o + 8] = col[1] * f; sf[o + 9] = col[2] * f; sf[o + 10] = 1;
+      o += 11;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, sparkBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, sf, 0, o);
   }
 
   // ── targets ──
@@ -317,12 +333,13 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
       gl.bindVertexArray(pr.vao);
       gl.drawArrays(gl.TRIANGLES, 0, pr.n);
     }
-    P.photo.use({ uVP: C.vp, uEye: C.eye, uClip: C.clip, uTint: WHITE, uExp: S.exposure, uSat: S.sat });
+    P.photo.use({ uVP: C.vp, uEye: C.eye, uClip: C.clip, uExp: S.exposure, uSat: S.sat, uTime: S.time });
     gl.bindVertexArray(empty);
     for (const n in photos) {
       const f = photos[n], big = n === 'proposal', on = big ? S.picture : S.photo[n] || 0;
       if (!part[big ? 'hall' : 'ext']?.on) continue;
       P.photo.set('tP', f.p || black).set('tD', f.d || black).set('uC', big ? V.add(f.c, [0, -0.012, 0]) : f.c).set('uH', f.h).set('uOn', f.p ? on : 0)
+        .set('uFrom', big ? [0, f.c[2] - f.h[1] - 0.2, 3.4] : [f.c[0] - 0.62, f.c[2] - f.h[1], 2.45])
         .set('uAmp', big ? 0.30 : 0.42).set('uShade', big ? 0.15 : 0.75).set('uFog', big ? S.fogIn : S.fog);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
@@ -351,12 +368,11 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
       gl.bindVertexArray(g.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0, g.count);
     }
-    for (const w of S.wakes) {
-      wake.fill([w]);
+    S.wakes.forEach((w, i) => {
       P.wake.use({ uVP: C.vp, uM: I, uEye: C.eye, uClip: C.clip, uW: w.width, uTaper: 0.85, uCol: [1.6, 0.72, 0.20], uGain: w.gain, uTime: S.time });
-      gl.bindVertexArray(wake.vao);
-      gl.drawElements(gl.TRIANGLES, wake.count, gl.UNSIGNED_SHORT, 0);
-    }
+      gl.bindVertexArray(wakes[i].vao);
+      gl.drawElements(gl.TRIANGLES, wakes[i].count, gl.UNSIGNED_SHORT, 0);
+    });
     if (names && S.names > 0 && part.hall?.on) {
       gl.blendEquation(gl.MAX);
       P.names.use({ uVP: C.vp, uM: S.namesM, uEye: C.eye, uClip: C.clip, uW: S.nameWidth, uTaper: 0, uHead: S.names, uTime: S.time, uCol: [1.55, 0.74, 0.22], uGain: S.nameGain });
@@ -365,12 +381,6 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
       gl.blendEquation(gl.FUNC_ADD);
     }
     if (sp.length) {
-      sp.forEach((s, i) => {
-        const a = 1 - s.t / s.life, f = Math.min(1, s.t * 30) * a * a;
-        sf.set([...s.p, s.size, s.v[0] * 0.022, s.v[1] * 0.022, s.v[2] * 0.022, s.col[0] * f, s.col[1] * f, s.col[2] * f, 1], i * 11);
-      });
-      gl.bindBuffer(gl.ARRAY_BUFFER, sparkBuf);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, sf.subarray(0, sp.length * 11));
       P.spark.use({ uVP: C.vp, uRes: [W, H] });
       gl.bindVertexArray(sparkVao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sp.length);
@@ -413,6 +423,7 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
     }
     if (part.ext) part.ext.on = S.showExt;
     if (part.hall) part.hall.on = S.showHall;
+    refill(S);
 
     if (S.mirror != null) {
       rt.refl.bind();
@@ -438,7 +449,7 @@ export async function createWorld(canvas, { mobile = false, safe, onProgress = (
     gl.viewport(0, 0, W, H);
     P.final.use({
       tS: rt.main.tex, tB: rt.chain[0].tex, tF: rt.soft.tex, uRes: [W, H], uVan: [0.5, 0.5 + off / 2], uExp: S.exposure, uBloom: S.bloom, uBlur: S.blur, uSpeed: S.speed,
-      uTime: S.time, uVig: S.vignette, uFade: S.fade, uFlash: S.flash, uSat: S.sat, uPan: S.pan,
+      uTime: S.time, uVig: S.vignette, uFade: S.fade, uSat: S.sat, uPan: S.pan,
     });
     tri();
   }
